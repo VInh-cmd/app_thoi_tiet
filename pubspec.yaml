@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 0.1.0+1
 
 environment:
-  sdk: ^3.11.3
+  sdk: ^3.11.1
 
 dependencies:
   equatable: ^2.0.8
@@ -13,6 +13,8 @@ dependencies:
   flutter_bloc: ^9.1.1
   geolocator: ^14.0.2
   weather: ^3.2.1
+  intl: ^0.20.2
+
 
 dev_dependencies:
   flutter_test:

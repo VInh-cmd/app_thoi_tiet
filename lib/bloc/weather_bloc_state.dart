@@ -15,9 +15,10 @@ final class WeatherBlocFailure extends WeatherBlocState {}
 
 final class WeatherBlocSuccess extends WeatherBlocState {
   final Weather weather;
+  final Weather tomorrowWeather;
 
-  const WeatherBlocSuccess(this.weather);
+  const WeatherBlocSuccess(this.weather, this.tomorrowWeather);
 
   @override
-  List<Object> get props => [weather];
+  List<Object> get props => [weather, tomorrowWeather ?? weather];
 }
