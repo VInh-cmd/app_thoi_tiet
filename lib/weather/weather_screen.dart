@@ -3,6 +3,7 @@ import 'dart:ui'; // BẮT BUỘC PHẢI CÓ DÒNG NÀY ĐỂ LÀM MỜ KÍNH (B
 import 'package:flutter_bloc/flutter_bloc.dart'; // Thư viện BLoC
 import 'package:intl/intl.dart'; // Dùng để format ngày giờ
 import '../weather/daily_detail_screen.dart';
+import 'package:fl_chart/fl_chart.dart';
 // Nhớ import các màn hình và file BLoC/Data của bạn vào đây
 import '../weather/radar_screen.dart';
 import '../settings/settings_screen.dart';
@@ -54,16 +55,60 @@ class WeatherScreen extends StatelessWidget {
 
             // 2. NẾU LỖI -> Hiện câu chửi :v
             if (state is WeatherBlocFailure) {
-              return const Scaffold(
-                backgroundColor: Colors.black,
-                body: Center(
-                  child: Text(
-                    "Lỗi mạng rồi Tổng tư lệnh ơi!",
-                    style: TextStyle(color: Colors.white, fontSize: 18),
+            return Scaffold(
+              backgroundColor: const Color(0xFF0F172A), // Nền màu tối nhìn cho ngầu
+              body: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(30.0),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.location_off_rounded, color: Colors.redAccent, size: 100),
+                      const SizedBox(height: 20),
+                      const Text(
+                        "Không tìm thấy thành phố!",
+                        style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 15),
+                      const Text(
+                        "Tên thành phố không tồn tại hoặc bạn đã gõ sai chính tả. Vui lòng kiểm tra lại !",
+                        style: TextStyle(color: Colors.white70, fontSize: 16),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 40),
+                      
+                      // Nút bấm để mở lại màn hình tìm kiếm
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.blueAccent,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 15),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                        ),
+                        icon: const Icon(Icons.search),
+                        label: const Text("Tìm kiếm lại", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        onPressed: () {
+                          // Bấm vào đây thì dắt tay thằng BLoC sang lại màn hình Search
+                          final weatherBloc = BlocProvider.of<WeatherBlocBloc>(context); 
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) {
+                                return BlocProvider.value(
+                                  value: weatherBloc,
+                                  child: const SearchScreen(),
+                                );
+                              },
+                            ),
+                          );
+                        },
+                      )
+                    ],
                   ),
                 ),
-              );
-            }
+              ),
+            );
+          }
 
             // 3. NẾU THÀNH CÔNG -> HIỆN GIAO DIỆN KÍNH MỜ
             if (state is WeatherBlocSuccess) {
@@ -330,24 +375,123 @@ class WeatherScreen extends StatelessWidget {
                                   const SizedBox(height: 15),
 
                                   // DỰ BÁO THEO GIỜ LẤY TỪ LIST 5 NGÀY
-                                  SizedBox(
-                                    height: 110,
-                                    child: ListView.builder(
-                                      scrollDirection: Axis.horizontal,
-                                      // Đảm bảo không bị lỗi nếu mảng rỗng
-                                      itemCount: danhSachDuBao.length > 8 ? 8 : danhSachDuBao.length, 
-                                      itemBuilder: (context, index) {
-                                        final hourly = danhSachDuBao[index]; 
-                                        final timeString = DateFormat('HH:mm').format(hourly.date ?? DateTime.now()); 
-                                        
-                                        return _HourlyForecastItem(
-                                          time: timeString,
-                                          temp: "${hourly.temperature?.celsius?.round() ?? '--'}°",
-                                          icon: _getWeatherIcon(hourly.weatherConditionCode), 
-                                          isDark: isDark,
-                                        );
-                                      },
-                                    ),
+                                  // BẮT ĐẦU VẼ BIỂU ĐỒ ĐƯỜNG CONG NHIỆT ĐỘ
+                                  
+                                  Builder(
+                                    builder: (context) {
+                                      // 1. Lấy tối đa 8 mốc thời gian (24 tiếng)
+                                      int count = danhSachDuBao.length > 8 ? 8 : danhSachDuBao.length;
+                                      if (count == 0) return const SizedBox.shrink();
+
+                                      // 2. Tìm Min Max
+                                      double chartMinY = 999;
+                                      double chartMaxY = -999;
+                                      List<FlSpot> spots = [];
+                                      
+                                      for (int i = 0; i < count; i++) {
+                                        double temp = danhSachDuBao[i].temperature?.celsius ?? 0;
+                                        spots.add(FlSpot(i.toDouble(), temp));
+                                        if (temp < chartMinY) chartMinY = temp;
+                                        if (temp > chartMaxY) chartMaxY = temp;
+                                      }
+
+                                      // 3. Tách biến lineBarData ra ngoài để cấu hình Tooltip luôn hiển thị
+                                      final lineBarData = LineChartBarData(
+                                        spots: spots,
+                                        isCurved: true,
+                                        color: Colors.orangeAccent,
+                                        barWidth: 4,
+                                        isStrokeCapRound: true,
+                                        dotData: const FlDotData(show: true),
+                                        belowBarData: BarAreaData(
+                                          show: true,
+                                          color: Colors.orangeAccent.withOpacity(0.2), 
+                                        ),
+                                      );
+
+                                      return SizedBox(
+                                        height: 210, // Tăng chiều cao lên để chứa mấy con số lơ lửng
+                                        child: LineChart(
+                                          LineChartData(
+                                            gridData: const FlGridData(show: false), 
+                                            borderData: FlBorderData(show: false), 
+                                            minX: 0,
+                                            maxX: (count - 1).toDouble(),
+                                            minY: chartMinY - 3, 
+                                            maxY: chartMaxY + 6, // Nâng trần nhà lên cao thêm 6 độ để không cắt mất chữ
+                                            
+                                            // ÉP NHIỆT ĐỘ LUÔN HIỂN THỊ TRÊN TẤT CẢ CÁC ĐIỂM
+                                            showingTooltipIndicators: spots.map((spot) {
+                                              return ShowingTooltipIndicators([
+                                                LineBarSpot(lineBarData, 0, spot),
+                                              ]);
+                                            }).toList(),
+
+                                            titlesData: FlTitlesData(
+                                              topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                              rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                              leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                              bottomTitles: AxisTitles(
+                                                sideTitles: SideTitles(
+                                                  showTitles: true,
+                                                  reservedSize: 60, 
+                                                  interval: 1,
+                                                  getTitlesWidget: (value, meta) {
+                                                    int index = value.toInt();
+                                                    if (index >= 0 && index < count) {
+                                                      final hourly = danhSachDuBao[index];
+                                                      final timeString = DateFormat('HH:mm').format(hourly.date!);
+                                                      
+                                                      return Padding(
+                                                        padding: const EdgeInsets.only(top: 10.0),
+                                                        child: Column(
+                                                          mainAxisSize: MainAxisSize.min,
+                                                          children: [
+                                                            // Tôi lấy luôn hàm màu gốc để icon mây màu xám, icon mưa màu xanh cho nghệ
+                                                            Icon(
+                                                              _getWeatherIcon(hourly.weatherConditionCode),
+                                                              color: _getWeatherIconColor(hourly.weatherConditionCode), 
+                                                              size: 22,
+                                                            ),
+                                                            const SizedBox(height: 4),
+                                                            Text(timeString, style: TextStyle(color: subTextColor, fontSize: 12)),
+                                                          ],
+                                                        ),
+                                                      );
+                                                    }
+                                                    return const SizedBox.shrink();
+                                                  },
+                                                ),
+                                              ),
+                                            ),
+                                            
+                                            lineBarsData: [lineBarData],
+                                            
+                                            // ĐỘ LẠI TOOLTIP: Làm tàng hình cái hộp nền
+                                            lineTouchData: LineTouchData(
+                                              enabled: false, // Tắt cảm ứng vì chữ đã hiện chết rồi
+                                              touchTooltipData: LineTouchTooltipData(
+                                                getTooltipColor: (touchedSpot) => Colors.transparent, // Làm trong suốt cái hộp
+                                                tooltipPadding: EdgeInsets.zero,
+                                                tooltipMargin: 8, // Khoảng cách chữ bay lên so với dấu chấm
+                                                getTooltipItems: (touchedSpots) {
+                                                  return touchedSpots.map((spot) {
+                                                    return LineTooltipItem(
+                                                      "${spot.y.round()}°",
+                                                      TextStyle(
+                                                        color: textColor, // Chữ trắng/đen theo chế độ sáng tối
+                                                        fontWeight: FontWeight.bold, 
+                                                        fontSize: 16
+                                                      ),
+                                                    );
+                                                  }).toList();
+                                                },
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }
                                   ),
 
                                   const SizedBox(height: 20),

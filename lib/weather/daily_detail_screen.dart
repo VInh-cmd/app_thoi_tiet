@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:ui';
 import 'package:intl/intl.dart';
 import 'package:weather/weather.dart';
+import 'package:fl_chart/fl_chart.dart';
 
 class DailyDetailScreen extends StatelessWidget {
   final List<Weather> dailyData; // Nhận toàn bộ data của ngày đó
@@ -32,6 +33,7 @@ class DailyDetailScreen extends StatelessWidget {
     final textColor = isDark ? Colors.white : Colors.black87;
     final glassColor = isDark ? Colors.black.withOpacity(0.4) : Colors.white.withOpacity(0.4);
     final borderColor = isDark ? Colors.white.withOpacity(0.1) : Colors.white.withOpacity(0.5);
+    final subTextColor = isDark ? Colors.white70 : Colors.black54;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -94,51 +96,181 @@ class DailyDetailScreen extends StatelessWidget {
                               "Diễn biến trong ngày",
                               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: textColor),
                             ),
-                            const SizedBox(height: 15),
+                            const SizedBox(height: 25), // Tăng khoảng cách ra xíu
                             
+                            // ==========================================
+                            // BÊ NGUYÊN BIỂU ĐỒ ĐƯỜNG CONG VÀO ĐÂY
+                            // ==========================================
+                            Builder(
+                              builder: (context) {
+                                if (dailyData.isEmpty) return const SizedBox.shrink();
+
+                                double chartMinY = 999;
+                                double chartMaxY = -999;
+                                List<FlSpot> spots = [];
+                                
+                                for (int i = 0; i < dailyData.length; i++) {
+                                  double temp = dailyData[i].temperature?.celsius ?? 0;
+                                  spots.add(FlSpot(i.toDouble(), temp));
+                                  if (temp < chartMinY) chartMinY = temp;
+                                  if (temp > chartMaxY) chartMaxY = temp;
+                                }
+
+                                final lineBarData = LineChartBarData(
+                                  spots: spots,
+                                  isCurved: true,
+                                  color: Colors.blueAccent, // Đổi màu xanh cho khác màn chính
+                                  barWidth: 4,
+                                  isStrokeCapRound: true,
+                                  dotData: const FlDotData(show: true),
+                                  belowBarData: BarAreaData(
+                                    show: true,
+                                    color: Colors.blueAccent.withOpacity(0.2), 
+                                  ),
+                                );
+
+                                return SizedBox(
+                                  height: 200, 
+                                  child: LineChart(
+                                    LineChartData(
+                                      gridData: const FlGridData(show: false), 
+                                      borderData: FlBorderData(show: false), 
+                                      minX: 0,
+                                      maxX: (dailyData.length - 1).toDouble(),
+                                      minY: chartMinY - 3, 
+                                      maxY: chartMaxY + 6, 
+                                      
+                                      showingTooltipIndicators: spots.map((spot) {
+                                        return ShowingTooltipIndicators([
+                                          LineBarSpot(lineBarData, 0, spot),
+                                        ]);
+                                      }).toList(),
+
+                                      titlesData: FlTitlesData(
+                                        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                        leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                        bottomTitles: AxisTitles(
+                                          sideTitles: SideTitles(
+                                            showTitles: true,
+                                            reservedSize: 40, // Rút gọn icon mây mưa lại vì đã có list ở dưới
+                                            interval: 1,
+                                            getTitlesWidget: (value, meta) {
+                                              int index = value.toInt();
+                                              if (index >= 0 && index < dailyData.length) {
+                                                final timeString = DateFormat('HH:mm').format(dailyData[index].date!);
+                                                return Padding(
+                                                  padding: const EdgeInsets.only(top: 10.0),
+                                                  child: Text(timeString, style: TextStyle(color: subTextColor, fontSize: 12)),
+                                                );
+                                              }
+                                              return const SizedBox.shrink();
+                                            },
+                                          ),
+                                        ),
+                                      ),
+                                      
+                                      lineBarsData: [lineBarData],
+                                      
+                                      lineTouchData: LineTouchData(
+                                        enabled: false, 
+                                        touchTooltipData: LineTouchTooltipData(
+                                          getTooltipColor: (touchedSpot) => Colors.transparent, 
+                                          tooltipPadding: EdgeInsets.zero,
+                                          tooltipMargin: 8, 
+                                          getTooltipItems: (touchedSpots) {
+                                            return touchedSpots.map((spot) {
+                                              return LineTooltipItem(
+                                                "${spot.y.round()}°",
+                                                TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 16),
+                                              );
+                                            }).toList();
+                                          },
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+                            ),
+                            
+                            const SizedBox(height: 20),
+
                             // In ra các mốc giờ (0h, 3h, 6h, 9h...)
-                            ...dailyData.map((hourlyData) {
-                              String timeStr = DateFormat('HH:mm').format(hourlyData.date!);
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 15),
-                                padding: const EdgeInsets.all(15),
-                                decoration: BoxDecoration(
-                                  color: isDark ? Colors.white.withOpacity(0.05) : Colors.white.withOpacity(0.4),
-                                  borderRadius: BorderRadius.circular(15),
-                                  border: Border.all(color: borderColor),
+                            const SizedBox(height: 30),
+                            
+                            // Câu tóm tắt "chuẩn Apple"
+                            Center(
+                              child: Text(
+                                "Tóm tắt: ${thoiTietDaiDien.weatherDescription ?? 'Không rõ'} với nhiệt độ cảm nhận khoảng ${thoiTietDaiDien.tempFeelsLike?.celsius?.round() ?? '--'}°C.",
+                                style: TextStyle(fontSize: 15, color: textColor, fontStyle: FontStyle.italic),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                            
+                            const SizedBox(height: 25),
+                            
+                            // LƯỚI BENTO BOX (2 hàng x 2 cột)
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildBentoBox(
+                                    icon: Icons.water_drop,
+                                    title: "Độ ẩm",
+                                    value: "${thoiTietDaiDien.humidity?.round() ?? 0}%",
+                                    iconColor: Colors.blue,
+                                    bgColor: isDark ? Colors.white.withOpacity(0.05) : Colors.white.withOpacity(0.4),
+                                    borderColor: borderColor,
+                                    textColor: textColor,
+                                    subTextColor: subTextColor,
+                                  ),
                                 ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(timeStr, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textColor)),
-                                    Row(
-                                      children: [
-                                        Icon(Icons.water_drop, color: Colors.blue, size: 16),
-                                        const SizedBox(width: 4),
-                                        Text("${hourlyData.humidity?.round() ?? 0}%", style: TextStyle(color: textColor)),
-                                        const SizedBox(width: 15),
-                                        Icon(Icons.air, color: Colors.grey, size: 16),
-                                        const SizedBox(width: 4),
-                                        Text("${hourlyData.windSpeed?.round() ?? 0} m/s", style: TextStyle(color: textColor)),
-                                      ],
-                                    ),
-                                    Row(
-                                      children: [
-                                        Icon(
-                                          _getWeatherIcon(hourlyData.weatherConditionCode),
-                                          color: _getWeatherIconColor(hourlyData.weatherConditionCode),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Text(
-                                          "${hourlyData.temperature?.celsius?.round() ?? '--'}°",
-                                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textColor),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
+                                const SizedBox(width: 15),
+                                Expanded(
+                                  child: _buildBentoBox(
+                                    icon: Icons.air,
+                                    title: "Sức gió",
+                                    value: "${thoiTietDaiDien.windSpeed?.round() ?? 0} m/s",
+                                    iconColor: Colors.teal,
+                                    bgColor: isDark ? Colors.white.withOpacity(0.05) : Colors.white.withOpacity(0.4),
+                                    borderColor: borderColor,
+                                    textColor: textColor,
+                                    subTextColor: subTextColor,
+                                  ),
                                 ),
-                              );
-                            }),
+                              ],
+                            ),
+                            const SizedBox(height: 15),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildBentoBox(
+                                    icon: Icons.speed,
+                                    title: "Áp suất",
+                                    value: "${thoiTietDaiDien.pressure?.round() ?? 0} hPa",
+                                    iconColor: Colors.deepPurpleAccent,
+                                    bgColor: isDark ? Colors.white.withOpacity(0.05) : Colors.white.withOpacity(0.4),
+                                    borderColor: borderColor,
+                                    textColor: textColor,
+                                    subTextColor: subTextColor,
+                                  ),
+                                ),
+                                const SizedBox(width: 15),
+                                Expanded(
+                                  child: _buildBentoBox(
+                                    icon: Icons.thermostat,
+                                    title: "Nhiệt độ Max",
+                                    value: "${thoiTietDaiDien.tempMax?.celsius?.round() ?? '--'}°",
+                                    iconColor: Colors.orange,
+                                    bgColor: isDark ? Colors.white.withOpacity(0.05) : Colors.white.withOpacity(0.4),
+                                    borderColor: borderColor,
+                                    textColor: textColor,
+                                    subTextColor: subTextColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 20), // Đệm thêm xíu đáy cho đẹp
                           ],
                         ),
                       ),
@@ -174,3 +306,40 @@ class DailyDetailScreen extends StatelessWidget {
     return Colors.grey;
   }
 }
+
+// Hàm tạo Hộp Bento vuông vức
+  Widget _buildBentoBox({
+    required IconData icon,
+    required String title,
+    required String value,
+    required Color iconColor,
+    required Color bgColor,
+    required Color borderColor,
+    required Color textColor,
+    required Color subTextColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 25, horizontal: 15),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(25), // Bo góc sâu nhìn cho xịn
+        border: Border.all(color: borderColor, width: 1.5),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: iconColor, size: 36), // Icon bự nằm giữa
+          const SizedBox(height: 15),
+          Text(
+            value,
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: textColor),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            title,
+            style: TextStyle(fontSize: 14, color: subTextColor, fontWeight: FontWeight.w500),
+          ),
+        ],
+      ),
+    );
+  }
