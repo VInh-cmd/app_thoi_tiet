@@ -16,9 +16,15 @@ final class WeatherBlocFailure extends WeatherBlocState {}
 final class WeatherBlocSuccess extends WeatherBlocState {
   final Weather weather;
   final Weather tomorrowWeather;
+  // 1. THÊM DÒNG NÀY (Để chứa mảng 5 ngày)
+  final List<Weather> forecastList; 
+  final String timeStamp;
 
-  const WeatherBlocSuccess(this.weather, this.tomorrowWeather);
+  // 2. NHÉT NÓ VÀO HÀM KHỞI TẠO
+  WeatherBlocSuccess(this.weather, this.tomorrowWeather, this.forecastList) 
+      : timeStamp = DateTime.now().millisecondsSinceEpoch.toString();
 
   @override
-  List<Object> get props => [weather, tomorrowWeather ?? weather];
+  List<Object> get props => [weather, tomorrowWeather, forecastList, timeStamp];
 }
+

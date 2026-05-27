@@ -15,3 +15,12 @@ class FetchWeather extends WeatherBlocEvent {
   @override
   List<Object> get props => [position];
 }
+
+class FetchWeatherByCity extends WeatherBlocEvent {
+  final String cityName;
+
+  const FetchWeatherByCity(this.cityName);
+
+  @override
+  List<Object> get props => [cityName];
+}

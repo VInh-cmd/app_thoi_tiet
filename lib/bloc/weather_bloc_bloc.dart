@@ -1,56 +1,49 @@
-import 'package:bloc/bloc.dart'; // Lưu ý: ở UI thường dùng flutter_bloc thay vì chỉ bloc
+import 'package:bloc/bloc.dart'; 
 import 'package:equatable/equatable.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 import 'package:weather/weather.dart';
-import 'package:app_thoi_tiet/data/my_data.dart';
-
+import 'package:app_thoi_tiet/data/my_data.dart'; // Đảm bảo bạn có file này chứa API_KEY
+import 'package:shared_preferences/shared_preferences.dart';
 part 'weather_bloc_event.dart';
 part 'weather_bloc_state.dart';
 
 class WeatherBlocBloc extends Bloc<WeatherBlocEvent, WeatherBlocState> {
   WeatherBlocBloc() : super(WeatherBlocInitial()) {
+    
+    // ===============================================================
+    // KHỐI 1: TÌM BẰNG TỌA ĐỘ GPS (Mở app lên là chạy khối này)
+    // ===============================================================
     on<FetchWeather>((event, emit) async {
       emit(WeatherBlocLoading());
       try {
-        WeatherFactory wf = WeatherFactory(
-          API_KEY,
-          language: Language.VIETNAMESE,
-        );
-        // thời tiết ngày hôm nay
+        WeatherFactory wf = WeatherFactory(API_KEY, language: Language.VIETNAMESE);
+        
+        // Lấy hôm nay bằng GPS
         Weather weather = await wf.currentWeatherByLocation(
           event.position.latitude,
           event.position.longitude,
         );
 
-        // thời tiết 5 ngày tới
+        // Lấy 5 ngày bằng GPS
         List<Weather> forecastList = await wf.fiveDayForecastByLocation(
           event.position.latitude,
           event.position.longitude,
         );
-        // 1. Khai báo biến ngày mai là một đối tượng Weather (cho phép null lúc đầu)
-        Weather? tomorrowWeatherObject;
 
-        // 2. Vẫn lấy chuỗi ngày mai dạng "2026-05-20" để so sánh
+        Weather? tomorrowWeatherObject;
         DateTime tomorrow = DateTime.now().add(const Duration(days: 1));
         String tomorrowString = DateFormat('yyyy-MM-dd').format(tomorrow);
 
-        // 3. Vòng lặp tìm mốc giờ trưa ngày mai
         for (var item in forecastList) {
           if (item.date != null) {
             String itemDateString = DateFormat('yyyy-MM-dd').format(item.date!);
-
-            if (itemDateString == tomorrowString &&
-                item.date!.hour >= 11 &&
-                item.date!.hour <= 15) {
-              tomorrowWeatherObject =
-                  item; // Gán nguyên cả cục đối tượng vào đây
+            if (itemDateString == tomorrowString && item.date!.hour >= 11 && item.date!.hour <= 15) {
+              tomorrowWeatherObject = item; 
               break;
             }
           }
         }
-
-        // Nếu không thấy mốc giờ trưa, lấy đại phần tử đầu tiên của ngày mai
         if (tomorrowWeatherObject == null && forecastList.isNotEmpty) {
           for (var item in forecastList) {
             String itemDateString = DateFormat('yyyy-MM-dd').format(item.date!);
@@ -60,11 +53,91 @@ class WeatherBlocBloc extends Bloc<WeatherBlocEvent, WeatherBlocState> {
             }
           }
         }
-        emit(WeatherBlocSuccess(weather, tomorrowWeatherObject ?? weather));
+
+        emit(WeatherBlocSuccess(weather, tomorrowWeatherObject ?? weather, forecastList));
       } catch (e) {
         emit(WeatherBlocFailure());
       }
-      // TODO: implement event handler
+    });
+
+    // ===============================================================
+    // KHỐI 2: TÌM BẰNG TÊN THÀNH PHỐ (Gõ vào thanh Search là chạy khối này)
+    // ===============================================================
+    on<FetchWeatherByCity>((event, emit) async {
+      emit(WeatherBlocLoading());
+      print("🚀 BẮT ĐẦU TÌM KIẾM THÀNH PHỐ: ${event.cityName}"); 
+      
+      try {
+        WeatherFactory wf = WeatherFactory(API_KEY, language: Language.VIETNAMESE);
+        
+        print("⏳ Đang chọc API lấy thời tiết hôm nay..."); 
+        Weather weather = await wf.currentWeatherByCityName(event.cityName);
+
+        print("⏳ Đang chọc API lấy dự báo 5 ngày..."); 
+        List<Weather> forecastList = await wf.fiveDayForecastByCityName(event.cityName);
+
+        print("✅ Đã lấy data thành công! Đang lọc mốc ngày mai..."); 
+        Weather? tomorrowWeatherObject;
+        DateTime tomorrow = DateTime.now().add(const Duration(days: 1));
+        String tomorrowString = DateFormat('yyyy-MM-dd').format(tomorrow);
+
+        for (var item in forecastList) {
+          if (item.date != null) {
+            String itemDateString = DateFormat('yyyy-MM-dd').format(item.date!);
+            if (itemDateString == tomorrowString && item.date!.hour >= 11 && item.date!.hour <= 15) {
+              tomorrowWeatherObject = item; 
+              break;
+            }
+          }
+        }
+        if (tomorrowWeatherObject == null && forecastList.isNotEmpty) {
+          for (var item in forecastList) {
+            String itemDateString = DateFormat('yyyy-MM-dd').format(item.date!);
+            if (itemDateString == tomorrowString) {
+              tomorrowWeatherObject = item;
+              break;
+            }
+          }
+        }
+
+        emit(WeatherBlocSuccess(weather, tomorrowWeatherObject ?? weather, forecastList));
+        print("🎉 ĐÃ BƠM DATA SANG UI THÀNH CÔNG!"); 
+        
+        // ==========================================
+        // TÍNH NĂNG MỚI: LƯU LỊCH SỬ TÌM KIẾM CHUẨN
+        // ==========================================
+        try {
+          // Lấy cái tên CHUẨN MỰC do API trả về (VD: gõ "landon" -> lấy "London")
+          String tenChuan = weather.areaName ?? event.cityName;
+          
+          // Mở kho lưu trữ
+          final prefs = await SharedPreferences.getInstance();
+          
+          // Lấy danh sách cũ ra (nếu chưa có thì tạo mảng rỗng)
+          List<String> lichSu = prefs.getStringList('lich_su_tim_kiem') ?? [];
+          
+          // Xóa tên đó nếu đã tồn tại (để tẹo nữa nhét lên trên cùng cho mới)
+          lichSu.remove(tenChuan);
+          
+          // Nhét tên chuẩn vào ĐẦU danh sách
+          lichSu.insert(0, tenChuan);
+          
+          // Giữ lại tối đa 5 thành phố gần nhất thôi cho đỡ chật màn hình
+          if (lichSu.length > 5) {
+            lichSu = lichSu.sublist(0, 5);
+          }
+          
+          // Đóng thùng cất vào kho
+          await prefs.setStringList('lich_su_tim_kiem', lichSu);
+          print("💾 Đã lưu '$tenChuan' vào lịch sử!");
+        } catch (e) {
+          print("Lỗi lưu lịch sử: $e");
+        }
+
+      } catch (e) {
+        print("❌ LỖI RỒI ĐẠI CA ƠI: $e"); 
+        emit(WeatherBlocFailure());
+      }
     });
   }
 }

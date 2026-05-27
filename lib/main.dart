@@ -4,10 +4,18 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:geolocator/geolocator.dart'; 
 import 'dart:ui'; 
 import 'weather/weather_screen.dart'; 
+import 'package:intl/date_symbol_data_local.dart';
 
 final ValueNotifier<bool> isDarkMode = ValueNotifier(false);
 
-void main() {
+void main() async {
+  // 1. Dòng này bắt buộc phải có khi hàm main biến thành async
+  WidgetsFlutterBinding.ensureInitialized(); 
+  
+  // 2. Tải bộ từ điển tiếng Việt (vi_VN) vào hệ thống
+  await initializeDateFormatting('vi_VN', null); 
+  
+  // 3. Sau khi tải xong mới chạy app
   runApp(const MyApp());
 }
 
