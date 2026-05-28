@@ -1,0 +1,245 @@
+import 'package:app_thoi_tiet/bloc/weather_bloc_bloc.dart'; 
+import 'package:app_thoi_tiet/app_state.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:geolocator/geolocator.dart';
+import 'dart:ui';
+import 'weather/weather_screen.dart';
+import 'search/search_screen.dart';
+import 'package:intl/date_symbol_data_local.dart';
+
+void main() async {
+  // 1. Dòng này bắt buộc phải có khi hàm main biến thành async
+  WidgetsFlutterBinding.ensureInitialized(); 
+  
+  // 2. Tải bộ từ điển tiếng Việt (vi_VN) vào hệ thống
+  await initializeDateFormatting('vi_VN', null); 
+  
+  // 3. Sau khi tải xong mới chạy app
+  runApp(const MyApp());
+}
+
+class MyCustomScrollBehavior extends MaterialScrollBehavior {
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+        PointerDeviceKind.touch, 
+        PointerDeviceKind.mouse, 
+        PointerDeviceKind.trackpad, 
+      };
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: isDarkMode,
+      builder: (context, isDark, child) {
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          scrollBehavior: MyCustomScrollBehavior(),
+          themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+          theme: ThemeData(
+            brightness: Brightness.light,
+            scaffoldBackgroundColor: Colors.white,
+          ),
+          darkTheme: ThemeData(
+            brightness: Brightness.dark,
+            scaffoldBackgroundColor: const Color(0xFF0B131E), 
+          ),
+          
+          // ĐÃ TÍCH HỢP FUTURE BUILDER LẤY GPS TỰ ĐỘNG
+          home: BlocProvider<WeatherBlocBloc>(
+            create: (context) => WeatherBlocBloc(),
+            child: const AppEntry(),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class AppEntry extends StatefulWidget {
+  const AppEntry({super.key});
+
+  @override
+  State<AppEntry> createState() => _AppEntryState();
+}
+
+class _AppEntryState extends State<AppEntry> {
+  late Future<Position> _positionFuture;
+  bool _weatherRequested = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _positionFuture = _determinePosition().timeout(
+      const Duration(seconds: 12),
+      onTimeout: () => throw Exception('Không nhận được vị trí sau 12 giây. Vui lòng thử lại hoặc tìm bằng tên thành phố.'),
+    );
+  }
+
+  void _retryLocation() {
+    setState(() {
+      _positionFuture = _determinePosition().timeout(
+        const Duration(seconds: 12),
+        onTimeout: () => throw Exception('Không nhận được vị trí sau 12 giây. Vui lòng thử lại hoặc tìm bằng tên thành phố.'),
+      );
+      _weatherRequested = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = isDarkMode.value;
+
+    return FutureBuilder<Position>(
+      future: _positionFuture,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return Scaffold(
+            backgroundColor: isDark ? const Color(0xFF0B131E) : Colors.white,
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const CircularProgressIndicator(color: Colors.blue),
+                    const SizedBox(height: 20),
+                    Text(
+                      'Đang lấy vị trí GPS ...',
+                      style: TextStyle(
+                        fontSize: 18,
+                        color: isDark ? Colors.white70 : Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.search),
+                      label: const Text('Tìm bằng tên thành phố'),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (context) => const SearchScreen()),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
+        if (snap.hasData) {
+          if (!_weatherRequested) {
+            _weatherRequested = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) {
+                context.read<WeatherBlocBloc>().add(FetchWeather(snap.data!));
+              }
+            });
+          }
+          return WeatherScreen(position: snap.data!);
+        }
+
+        final errorText = snap.error?.toString() ?? 'Không xác định';
+        final isLocationDeniedForever = errorText.contains('vĩnh viễn') || errorText.contains('deniedForever');
+
+        return Scaffold(
+          backgroundColor: isDark ? const Color(0xFF0B131E) : Colors.white,
+          appBar: AppBar(
+            title: const Text('Thời tiết'),
+            backgroundColor: isDark ? const Color(0xFF0B131E) : Colors.white,
+            foregroundColor: isDark ? Colors.white : Colors.black,
+            elevation: 0,
+          ),
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24.0),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.location_off, size: 90, color: isDark ? Colors.white70 : Colors.black54),
+                  const SizedBox(height: 24),
+                  Text(
+                    'Không lấy được vị trí GPS',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    errorText,
+                    style: TextStyle(color: isDark ? Colors.white70 : Colors.black54, fontSize: 16),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 28),
+                  ElevatedButton.icon(
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Thử lại vị trí'),
+                    onPressed: _retryLocation,
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Colors.blue,
+                    ),
+                    icon: const Icon(Icons.search),
+                    label: const Text('Tìm bằng tên thành phố'),
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const SearchScreen()),
+                      );
+                    },
+                  ),
+                  if (isLocationDeniedForever) ...[
+                    const SizedBox(height: 12),
+                    TextButton(
+                      onPressed: () async {
+                        await Geolocator.openAppSettings();
+                      },
+                      child: const Text('Mở cài đặt ứng dụng'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// BÊ NGUYÊN HÀM CỦA GÃ BẠN XUỐNG DƯỚI CÙNG FILE NÀY
+Future<Position> _determinePosition() async {
+  bool serviceEnabled;
+  LocationPermission permission;
+
+  serviceEnabled = await Geolocator.isLocationServiceEnabled();
+  if (!serviceEnabled) {
+    return Future.error('Dịch vụ vị trí đang tắt.');
+  }
+
+  permission = await Geolocator.checkPermission();
+  if (permission == LocationPermission.denied) {
+    permission = await Geolocator.requestPermission();
+    if (permission == LocationPermission.denied) {
+      return Future.error('Quyền vị trí bị từ chối.');
+    }
+  }
+
+  if (permission == LocationPermission.deniedForever) {
+    return Future.error('Quyền vị trí bị từ chối vĩnh viễn.');
+  }
+
+  return await Geolocator.getCurrentPosition();
+}
