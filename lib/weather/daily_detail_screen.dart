@@ -3,10 +3,12 @@ import 'dart:ui';
 import 'package:intl/intl.dart';
 import 'package:weather/weather.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-class DailyDetailScreen extends StatelessWidget {
-  final List<Weather> dailyData; // Nhận toàn bộ data của ngày đó
+class DailyDetailScreen extends StatefulWidget {
+  final List<Weather> dailyData; 
   final bool isDark;
+  
 
   const DailyDetailScreen({
     super.key,
@@ -15,10 +17,60 @@ class DailyDetailScreen extends StatelessWidget {
   });
 
   @override
+  State<DailyDetailScreen> createState() => _DailyDetailScreenState();
+}
+
+class _DailyDetailScreenState extends State<DailyDetailScreen> {
+  bool isCelsius = true;
+  bool isKmh = true;
+  bool isMm = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      isCelsius = prefs.getBool('isCelsius') ?? true;
+      isKmh = prefs.getBool('isKmh') ?? true;
+      isMm = prefs.getBool('isMm') ?? true;
+    });
+  }
+
+  // Helper nhả Nhiệt độ
+  int _getTemp(Temperature? temp) {
+    if (temp == null) return 0;
+    return (isCelsius ? temp.celsius?.round() : temp.fahrenheit?.round()) ?? 0;
+  }
+
+  // Helper nhả Tốc độ gió
+  String _getWindSpeed(double? speedMs) {
+    if (speedMs == null) return "0 ${isKmh ? 'km/h' : 'm/s'}";
+    if (isKmh) {
+      return "${(speedMs * 3.6).round()} km/h"; 
+    } else {
+      return "${speedMs.round()} m/s";
+    }
+  }
+
+   String _getRain(double? rainMm) {
+    double rain = rainMm ?? 0.0;
+    if (isMm) {
+      return "${rain.toStringAsFixed(1)} mm";
+    } else {
+      return "${(rain * 0.0393701).toStringAsFixed(2)} in";
+    }
+  }
+  @override
   Widget build(BuildContext context) {
+    final isDark = widget.isDark;
+    final dailyData = widget.dailyData;
     // Lấy mốc thời tiết giữa trưa làm đại diện (nếu có), không thì lấy mốc đầu tiên
-    Weather thoiTietDaiDien = dailyData.first;
-    for (var w in dailyData) {
+    Weather thoiTietDaiDien = widget.dailyData.first;
+    for (var w in widget.dailyData) {
       if (w.date!.hour >= 11 && w.date!.hour <= 15) {
         thoiTietDaiDien = w;
         break;
@@ -29,11 +81,11 @@ class DailyDetailScreen extends StatelessWidget {
     String thuMay = DateFormat('EEEE', 'vi_VN').format(thoiTietDaiDien.date!);
     thuMay = thuMay[0].toUpperCase() + thuMay.substring(1);
 
-    final bgImage = isDark ? 'assets/images/darkmode.png' : 'assets/images/lightmode.png';
-    final textColor = isDark ? Colors.white : Colors.black87;
-    final glassColor = isDark ? Colors.black.withAlpha(102) : Colors.white.withAlpha(102);
-    final borderColor = isDark ? Colors.white.withAlpha(26) : Colors.white.withAlpha(128);
-    final subTextColor = isDark ? Colors.white70 : Colors.black54;
+    final bgImage = widget.isDark ? 'assets/images/darkmode.png' : 'assets/images/lightmode.png';
+    final textColor = widget.isDark ? Colors.white : Colors.black87;
+    final glassColor = widget.isDark ? Colors.black.withAlpha(102) : Colors.white.withAlpha(102);
+    final borderColor = widget.isDark ? Colors.white.withAlpha(26) : Colors.white.withAlpha(128);
+    final subTextColor = widget.isDark ? Colors.white70 : Colors.black54;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -110,7 +162,7 @@ class DailyDetailScreen extends StatelessWidget {
                                 List<FlSpot> spots = [];
                                 
                                 for (int i = 0; i < dailyData.length; i++) {
-                                  double temp = dailyData[i].temperature?.celsius ?? 0;
+                                  double temp = _getTemp(widget.dailyData[i].temperature).toDouble();
                                   spots.add(FlSpot(i.toDouble(), temp));
                                   if (temp < chartMinY) chartMinY = temp;
                                   if (temp > chartMaxY) chartMaxY = temp;
@@ -202,7 +254,8 @@ class DailyDetailScreen extends StatelessWidget {
                             // Câu tóm tắt "chuẩn Apple"
                             Center(
                               child: Text(
-                                "Tóm tắt: ${thoiTietDaiDien.weatherDescription ?? 'Không rõ'} với nhiệt độ cảm nhận khoảng ${thoiTietDaiDien.tempFeelsLike?.celsius?.round() ?? '--'}°C.",
+                                // Sửa thành _getTemp và tự động hiện °C hay °F
+                                "Tóm tắt: ${thoiTietDaiDien.weatherDescription ?? 'Không rõ'} với nhiệt độ cảm nhận khoảng ${_getTemp(thoiTietDaiDien.tempFeelsLike)}${isCelsius ? '°C' : '°F'}.",
                                 style: TextStyle(fontSize: 15, color: textColor, fontStyle: FontStyle.italic),
                                 textAlign: TextAlign.center,
                               ),
@@ -215,10 +268,11 @@ class DailyDetailScreen extends StatelessWidget {
                               children: [
                                 Expanded(
                                   child: _buildBentoBox(
-                                    icon: Icons.water_drop,
-                                    title: "Độ ẩm",
-                                    value: "${thoiTietDaiDien.humidity?.round() ?? 0}%",
-                                    iconColor: Colors.blue,
+                                    icon: Icons.umbrella, // Đổi icon thành cây dù
+                                    title: "Lượng mưa", 
+                                    // Tự động tìm lượng mưa trong 3h hoặc 1h qua
+                                    value: _getRain(thoiTietDaiDien.rainLast3Hours ?? thoiTietDaiDien.rainLastHour), 
+                                    iconColor: Colors.lightBlue, // Đổi màu xanh cho hợp với mưa
                                     bgColor: isDark ? Colors.white.withAlpha(13) : Colors.white.withAlpha(102),
                                     borderColor: borderColor,
                                     textColor: textColor,
@@ -230,7 +284,7 @@ class DailyDetailScreen extends StatelessWidget {
                                   child: _buildBentoBox(
                                     icon: Icons.air,
                                     title: "Sức gió",
-                                    value: "${thoiTietDaiDien.windSpeed?.round() ?? 0} m/s",
+                                    value: _getWindSpeed(thoiTietDaiDien.windSpeed),
                                     iconColor: Colors.teal,
                                     bgColor: isDark ? Colors.white.withAlpha(13) : Colors.white.withAlpha(102),
                                     borderColor: borderColor,
@@ -258,10 +312,10 @@ class DailyDetailScreen extends StatelessWidget {
                                 const SizedBox(width: 15),
                                 Expanded(
                                   child: _buildBentoBox(
-                                    icon: Icons.thermostat,
-                                    title: "Nhiệt độ Max",
-                                    value: "${thoiTietDaiDien.tempMax?.celsius?.round() ?? '--'}°",
-                                    iconColor: Colors.orange,
+                                    icon: Icons.water_drop, // Đổi sang icon giọt nước
+                                    title: "Độ ẩm",
+                                    value: "${thoiTietDaiDien.humidity?.round() ?? 0}%", // Lấy đúng biến thoiTietDaiDien và ép %
+                                    iconColor: Colors.blueAccent, // Đổi sang màu xanh dương dương của nước
                                     bgColor: isDark ? Colors.white.withAlpha(13) : Colors.white.withAlpha(102),
                                     borderColor: borderColor,
                                     textColor: textColor,

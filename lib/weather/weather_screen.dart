@@ -1,40 +1,151 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'dart:ui'; // BẮT BUỘC PHẢI CÓ DÒNG NÀY ĐỂ LÀM MỜ KÍNH (BLUR)
-import 'package:flutter_bloc/flutter_bloc.dart'; // Thư viện BLoC
+import 'dart:ui'; 
+import 'package:flutter_bloc/flutter_bloc.dart'; 
 import 'package:geolocator/geolocator.dart';
-import 'package:intl/intl.dart'; // Dùng để format ngày giờ
+import 'package:intl/intl.dart'; 
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart'; // THÊM DÒNG NÀY ĐỂ ĐỌC CÀI ĐẶT
 import '../weather/daily_detail_screen.dart';
 import 'package:fl_chart/fl_chart.dart';
-// Nhớ import các màn hình và file BLoC/Data của bạn vào đây
-import '../weather/radar_screen.dart';
+import '../radar/radar_screen.dart';
 import '../settings/settings_screen.dart';
 import '../search/search_screen.dart';
 import 'package:app_thoi_tiet/app_state.dart';
 import 'package:app_thoi_tiet/bloc/weather_bloc_bloc.dart';
-import 'package:weather/weather.dart'; // Khai báo đối tượng Weather
+import 'package:weather/weather.dart'; 
+import 'dart:io';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'; // ĐỂ APP HIỂU ĐƯỢC FILE ẢNH TỪ BỘ NHỚ MÁY
 
-class WeatherScreen extends StatelessWidget {
+// 1. CHUYỂN THÀNH STATEFUL WIDGET ĐỂ LOAD TRẠNG THÁI CÀI ĐẶT
+class WeatherScreen extends StatefulWidget {
   final Position position;
 
   const WeatherScreen({super.key, required this.position});
 
   @override
+  State<WeatherScreen> createState() => _WeatherScreenState();
+}
+
+class _WeatherScreenState extends State<WeatherScreen> {
+  // Biến lưu trạng thái độ C hay độ F
+  bool isCelsius = true; 
+  bool isKmh = true;
+  bool isMm = true;
+  String? customLightBg;
+  String? customDarkBg;
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  // Hàm móc vào kho lưu trữ để xem user đang chọn độ gì
+  Future<void> _loadSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      isCelsius = prefs.getBool('isCelsius') ?? true;
+      isKmh = prefs.getBool('isKmh') ?? true;
+      isMm = prefs.getBool('isMm') ?? true;
+      
+      // ĐỌC ĐƯỜNG DẪN ẢNH TỪ KHO LÊN:
+      customLightBg = prefs.getString('customLightBg');
+      customDarkBg = prefs.getString('customDarkBg');
+    });
+  }
+  // 1. Khai báo máy phát thông báo ở đây
+  final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
+
+  // 2. Hàm cheat: Bắn thông báo lấy data thật từ API (Chỉ bắn 1 lần 1 ngày)
+  Future<void> _checkAndFireDailySummary(Weather weather) async {
+    final prefs = await SharedPreferences.getInstance();
+    
+    // Check xem user có bật công tắc không
+    final isDailyEnabled = prefs.getBool('dailySummary') ?? false;
+    if (!isDailyEnabled) return; 
+
+    // Lấy chuỗi ngày tháng của hôm nay (VD: "2026-06-04")
+    final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final lastSummaryDate = prefs.getString('lastSummaryDate') ?? '';
+
+    // Nếu hôm nay chưa thông báo thì mới bắn
+    //if (todayStr != lastSummaryDate) {
+      // Đánh dấu là hôm nay đã bắn rồi, cấm spam
+      //await prefs.setString('lastSummaryDate', todayStr);
+
+      // TRÍCH XUẤT DATA THẬT TỪ API
+      final temp = _getTemp(weather.temperature);
+      final desc = weather.weatherDescription ?? 'Không rõ';
+      final city = weather.areaName ?? 'Vị trí của bạn';
+
+      const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
+        'daily_summary', 'Tóm tắt hằng ngày',
+        channelDescription: 'Bản tin thời tiết mỗi ngày',
+        importance: Importance.high,
+        priority: Priority.high,
+      );
+      const NotificationDetails platformDetails = NotificationDetails(android: androidDetails);
+
+      // Nổ thông báo ting ting!
+      await flutterLocalNotificationsPlugin.show(
+        id: 1, // ID là 1 (khác với số 0 của báo bão để không bị đè nhau)
+        title: "🌤️ Bản tin thời tiết hôm nay",
+        body: "$city: $temp°, $desc. Chúc bạn một ngày tốt lành!",
+        notificationDetails: platformDetails,
+      );
+    //}
+  }
+  // Hàm Helper: Tự động nhả ra độ C hoặc độ F dựa theo cài đặt
+  int _getTemp(Temperature? temp) {
+    if (temp == null) return 0;
+    return (isCelsius ? temp.celsius?.round() : temp.fahrenheit?.round()) ?? 0;
+  }
+  // Hàm quy đổi Tốc độ gió (Mặc định API trả về m/s)
+  String _getWindSpeed(double? speedMs) {
+    if (speedMs == null) return "0 ${isKmh ? 'km/h' : 'm/s'}";
+    if (isKmh) {
+      return "${(speedMs * 3.6).round()} km/h"; // 1 m/s = 3.6 km/h
+    } else {
+      return "${speedMs.round()} m/s";
+    }
+  }
+
+  // Hàm quy đổi Lượng mưa 
+  String _getRain(double? rainMm) {
+    double rain = rainMm ?? 0.0;
+    if (isMm) {
+      return "${rain.toStringAsFixed(1)} mm";
+    } else {
+      return "${(rain * 0.0393701).toStringAsFixed(2)} in"; // 1 mm = 0.039 inch
+    }
+  }
+  @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<bool>(
       valueListenable: isDarkMode,
       builder: (context, isDark, child) {
-        // 1. LẤY ĐƯỜNG DẪN ẢNH DỰA VÀO TRẠNG THÁI
-        final bgImage = isDark
-            ? 'assets/images/darkmode.png'
-            : 'assets/images/lightmode.png';
+        // --- TẠO MỘT CÁI IMAGE PROVIDER KIỂM TRA ĐIỀU KIỆN ---
+        ImageProvider bgProvider;
 
-        // Định nghĩa các màu chữ, nền thẻ
+        if (isDark) {
+          // Nếu là DarkMode: Check xem có đường dẫn ảnh custom không và file đó có thật sự tồn tại trong máy không
+          if (customDarkBg != null && File(customDarkBg!).existsSync()) {
+            bgProvider = FileImage(File(customDarkBg!));
+          } else {
+            bgProvider = const AssetImage('assets/images/darkmode.png');
+          }
+        } else {
+          // Nếu là LightMode
+          if (customLightBg != null && File(customLightBg!).existsSync()) {
+            bgProvider = FileImage(File(customLightBg!));
+          } else {
+            bgProvider = const AssetImage('assets/images/lightmode.png');
+          }
+        }
+
         final textColor = isDark ? Colors.white : Colors.black87;
         final subTextColor = isDark ? Colors.grey.shade300 : Colors.black87;
 
-        // MÀU KÍNH TRONG SUỐT CHO CÁC KHỐI
         final glassColor = isDark
             ? Colors.black.withValues(alpha: 0.4)
             : Colors.white.withValues(alpha: 0.4);
@@ -45,33 +156,38 @@ class WeatherScreen extends StatelessWidget {
             ? Colors.white.withValues(alpha: 0.1)
             : Colors.white.withValues(alpha: 0.5);
 
-        // ĐÂY RỒI: BLOC BUILDER BỌC BÊN NGOÀI
         return BlocBuilder<WeatherBlocBloc, WeatherBlocState>(
           builder: (context, state) {
-            // 1. NẾU ĐANG TẢI MẠNG -> Hiện vòng tròn xoay xoay
+            // 1. TRẠNG THÁI LOADING
             if (state is WeatherBlocLoading) {
               return Scaffold(
-                backgroundColor: isDark ? const Color(0xFF0B131E) : Colors.white,
-                body: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: const [
-                      CircularProgressIndicator(color: Colors.blue),
-                      SizedBox(height: 16),
-                      Text(
-                        'Đang tải dữ liệu thời tiết...',
-                        style: TextStyle(color: Colors.blue, fontSize: 16),
+                // Bác phải giữ nguyên cấu trúc nền hoặc bọc ngoài để tránh làm gãy cây Provider ở trên
+                body: Stack(
+                  children: [
+                    // Giữ lại ảnh nền cũ nếu muốn, hoặc chỉ đơn giản là hiện con quay
+                    Container(color: isDark ? const Color(0xFF0B131E) : Colors.white),
+                    Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: const [
+                          CircularProgressIndicator(color: Colors.blue),
+                          SizedBox(height: 16),
+                          Text(
+                            'Đang tải dữ liệu thời tiết...',
+                            style: TextStyle(color: Colors.blue, fontSize: 16),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               );
             }
 
-            // 2. NẾU LỖI -> Hiện câu chửi :v
+            // 2. TRẠNG THÁI LỖI
             if (state is WeatherBlocFailure) {
             return Scaffold(
-              backgroundColor: const Color(0xFF0F172A), // Nền màu tối nhìn cho ngầu
+              backgroundColor: const Color(0xFF0F172A), 
               body: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(30.0),
@@ -92,7 +208,6 @@ class WeatherScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 40),
                       
-                      // Nút bấm để mở lại màn hình tìm kiếm
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.blueAccent,
@@ -103,7 +218,6 @@ class WeatherScreen extends StatelessWidget {
                         icon: const Icon(Icons.search),
                         label: const Text("Tìm kiếm lại", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                         onPressed: () {
-                          // Bấm vào đây thì dắt tay thằng BLoC sang lại màn hình Search
                           final weatherBloc = BlocProvider.of<WeatherBlocBloc>(context); 
                           Navigator.push(
                             context,
@@ -125,11 +239,29 @@ class WeatherScreen extends StatelessWidget {
             );
           }
 
-            // 3. NẾU THÀNH CÔNG -> HIỆN GIAO DIỆN KÍNH MỜ
+            // 3. TRẠNG THÁI THÀNH CÔNG (HIỂN THỊ DỮ LIỆU)
             if (state is WeatherBlocSuccess) {
-              final dataThoiTiet = state.weather;           // Thời tiết hiện tại 
-              final ngayMai = state.tomorrowWeather;        // Thời tiết ngày mai
-              final danhSachDuBao = state.forecastList;     // Danh sách 5 ngày
+              final dataThoiTiet = state.weather;           
+              final ngayMai = state.tomorrowWeather;        
+              final danhSachDuBao = state.forecastList;   
+              _checkAndFireDailySummary(dataThoiTiet);
+
+              int maxTrongNgay = _getTemp(dataThoiTiet.tempMax);
+              int minTrongNgay = _getTemp(dataThoiTiet.tempMin);  
+              // Nếu lỡ bị OpenWeatherMap ép bằng nhau, ta tự đi tìm trong list dự báo theo giờ
+              if (maxTrongNgay == minTrongNgay && danhSachDuBao.isNotEmpty) {
+                double tempMaxFind = -999;
+                double tempMinFind = 999;
+                // Quét qua các mốc giờ gần nhất để tìm cực đại, cực tiểu
+                int mocQuet = danhSachDuBao.length > 8 ? 8 : danhSachDuBao.length;
+                for (int i = 0; i < mocQuet; i++) {
+                  double t = _getTemp(danhSachDuBao[i].temperature).toDouble();
+                  if (t > tempMaxFind) tempMaxFind = t;
+                  if (t < tempMinFind) tempMinFind = t;
+                }
+                maxTrongNgay = tempMaxFind.round();
+                minTrongNgay = tempMinFind.round();
+              }
               
               return Scaffold(
                 backgroundColor: Colors.transparent,
@@ -143,14 +275,11 @@ class WeatherScreen extends StatelessWidget {
                     padding: const EdgeInsets.only(left: 16.0),
                     child: GestureDetector(
                       onTap: () {
-                        // Lấy cái BLoC hiện tại đang dùng
                         final weatherBloc = BlocProvider.of<WeatherBlocBloc>(context); 
-                        
                         Navigator.push(
                           context,
                           MaterialPageRoute(
                             builder: (context) {
-                              // Dắt tay nó sang màn hình Search
                               return BlocProvider.value(
                                 value: weatherBloc,
                                 child: const SearchScreen(),
@@ -164,7 +293,6 @@ class WeatherScreen extends StatelessWidget {
                         children: [
                           Icon(Icons.location_on, color: textColor, size: 20),
                           const SizedBox(width: 4),
-                          // Chống tràn viền chữ (Overflow)
                           Flexible(
                             child: Text(
                               dataThoiTiet.areaName ?? "Vị trí không xác định",
@@ -189,13 +317,10 @@ class WeatherScreen extends StatelessWidget {
                   actions: [
                     IconButton(
                       icon: Icon(Icons.menu, color: textColor),
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const SettingsScreen(),
-                          ),
-                        );
+                      onPressed: () async {
+                        // AWAIT ĐỂ CHỜ TRANG CÀI ĐẶT ĐÓNG LẠI THÌ SẼ CẬP NHẬT LẠI NHIỆT ĐỘ NGAY
+                        await Navigator.push(context, MaterialPageRoute(builder: (context) => const SettingsScreen()));
+                        _loadSettings(); // Tải lại xem user có đổi độ C sang F không
                       },
                     ),
                   ],
@@ -219,7 +344,7 @@ class WeatherScreen extends StatelessWidget {
                         final selectedLocation = await Navigator.push<LatLng?>(
                           context,
                           MaterialPageRoute(
-                            builder: (context) => RadarScreen(position: position),
+                            builder: (context) => RadarScreen(position: widget.position), // Dùng widget.position vì chuyển sang stateful
                           ),
                         );
                         if (selectedLocation != null) {
@@ -264,22 +389,21 @@ class WeatherScreen extends StatelessWidget {
 
                 body: Stack(
                   children: [
-                    // LỚP 0: ẢNH BACKGROUND NẰM DƯỚI CÙNG
+                    // LỚP 0: ẢNH BACKGROUND
                     Positioned.fill(
-                      child: Image.asset(bgImage, fit: BoxFit.cover),
+                      child: Image(image: bgProvider, fit: BoxFit.cover),
                     ),
 
-                    // LỚP 1: Nửa trên màn hình
-                    // LỚP 1: Nửa trên màn hình (ĐÃ ĐƯỢC ĐỘ LẠI UI)
+                    // LỚP 1: NỬA TRÊN MÀN HÌNH
                     SafeArea(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           const SizedBox(height: 20),
 
-                          // Nhiệt độ khổng lồ
+                          // NHIỆT ĐỘ KHỔNG LỒ (ĐÃ ÁP DỤNG ĐỘ C / ĐỘ F)
                           Text(
-                            "${dataThoiTiet.temperature?.celsius?.round() ?? '--'}°",
+                            "${_getTemp(dataThoiTiet.temperature)}°",
                             style: TextStyle(
                               fontSize: 100,
                               fontWeight: FontWeight.w500,
@@ -296,15 +420,15 @@ class WeatherScreen extends StatelessWidget {
 
                           const SizedBox(height: 8),
 
-                          // Cao/Thấp
+                          // CAO/THẤP (ĐÃ ÁP DỤNG ĐỘ C / ĐỘ F)
                           Text(
-                            "↑ ${dataThoiTiet.tempMax?.celsius?.round() ?? '--'}°   ↓ ${dataThoiTiet.tempMin?.celsius?.round() ?? '--'}°",
+                            "↑ $maxTrongNgay°   ↓ $minTrongNgay°",
                             style: TextStyle(fontSize: 16, color: subTextColor),
                           ),
                           
                           const SizedBox(height: 15),
 
-                          // ĐÂY RỒI! Câu quote quan tâm người dùng
+                          // Câu quote
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                             decoration: BoxDecoration(
@@ -321,46 +445,39 @@ class WeatherScreen extends StatelessWidget {
 
                           const SizedBox(height: 30),
                           
-                          // Khung thông số được nâng cấp với vạch phân cách
+                          // Khung thông số
                           Container(
                             margin: const EdgeInsets.symmetric(horizontal: 20),
-                            padding: const EdgeInsets.symmetric(vertical: 20), // Tăng padding dọc lên cho thoáng
+                            padding: const EdgeInsets.symmetric(vertical: 20), 
                             decoration: BoxDecoration(
                               color: glassColor,
-                              borderRadius: BorderRadius.circular(25), // Bo góc tròn trịa hơn
-                              border: Border.all(color: borderColor, width: 1.5), // Viền rõ nét hơn chút
+                              borderRadius: BorderRadius.circular(25), 
+                              border: Border.all(color: borderColor, width: 1.5), 
                             ),
                             child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceEvenly, // Đổi sang spaceEvenly cho đều
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly, 
                               children: [
+                                _WeatherExtraInfo(
+                                  icon: Icons.umbrella_outlined,
+                                  value: "Mưa",
+                                  title: _getRain(dataThoiTiet.rainLastHour ?? dataThoiTiet.rainLast3Hours), // Gọi hàm quy đổi lượng mưa xịn của bác
+                                  isDark: isDark,
+                                ),
+                                Container(height: 40, width: 1, color: borderColor),
                                 _WeatherExtraInfo(
                                   icon: Icons.water_drop_outlined,
                                   value: "Độ ẩm",
                                   title: "${dataThoiTiet.humidity?.round() ?? 0}%",
                                   isDark: isDark,
                                 ),
-                                
-                                // Vạch kẻ dọc chia cắt số 1
-                                Container(
-                                  height: 40,
-                                  width: 1,
-                                  color: borderColor, // Tái sử dụng màu viền kính mờ
-                                ),
-
+                                Container(height: 40, width: 1, color: borderColor),
                                 _WeatherExtraInfo(
                                   icon: Icons.air,
                                   value: "Gió",
-                                  title: "${dataThoiTiet.windSpeed?.round() ?? 0} m/s",
+                                  title: _getWindSpeed(dataThoiTiet.windSpeed),
                                   isDark: isDark,
                                 ),
-
-                                // Vạch kẻ dọc chia cắt số 2
-                                Container(
-                                  height: 40,
-                                  width: 1,
-                                  color: borderColor,
-                                ),
-
+                                Container(height: 40, width: 1, color: borderColor),
                                 _WeatherExtraInfo(
                                   icon: Icons.speed,
                                   value: "Áp suất",
@@ -374,7 +491,7 @@ class WeatherScreen extends StatelessWidget {
                       ),
                     ),
 
-                    // LỚP 2: THANH KÉO TỪ DƯỚI LÊN (HIỆU ỨNG KÍNH MỜ)
+                    // LỚP 2: THANH KÉO KÍNH MỜ
                     DraggableScrollableSheet(
                       initialChildSize: 0.45,
                       minChildSize: 0.45,
@@ -386,18 +503,12 @@ class WeatherScreen extends StatelessWidget {
                             topRight: Radius.circular(40),
                           ),
                           child: BackdropFilter(
-                            filter: ImageFilter.blur(
-                              sigmaX: 15.0,
-                              sigmaY: 15.0,
-                            ),
+                            filter: ImageFilter.blur(sigmaX: 15.0, sigmaY: 15.0),
                             child: Container(
                               decoration: BoxDecoration(
                                 color: glassColor,
                                 border: Border(
-                                  top: BorderSide(
-                                    color: borderColor,
-                                    width: 1.5,
-                                  ),
+                                  top: BorderSide(color: borderColor, width: 1.5),
                                 ),
                               ),
                               child: ListView(
@@ -410,9 +521,7 @@ class WeatherScreen extends StatelessWidget {
                                       height: 5,
                                       margin: const EdgeInsets.only(bottom: 20),
                                       decoration: BoxDecoration(
-                                        color: isDark
-                                            ? Colors.white54
-                                            : Colors.black26,
+                                        color: isDark ? Colors.white54 : Colors.black26,
                                         borderRadius: BorderRadius.circular(10),
                                       ),
                                     ),
@@ -420,36 +529,31 @@ class WeatherScreen extends StatelessWidget {
 
                                   Text(
                                     "Dự báo theo giờ",
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 18,
-                                      color: textColor,
-                                    ),
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: textColor),
                                   ),
                                   const SizedBox(height: 15),
 
-                                  // DỰ BÁO THEO GIỜ LẤY TỪ LIST 5 NGÀY
-                                  // BẮT ĐẦU VẼ BIỂU ĐỒ ĐƯỜNG CONG NHIỆT ĐỘ
-                                  
+                                  // BIỂU ĐỒ THEO GIỜ
                                   Builder(
                                     builder: (context) {
-                                      // 1. Lấy tối đa 8 mốc thời gian (24 tiếng)
                                       int count = danhSachDuBao.length > 8 ? 8 : danhSachDuBao.length;
                                       if (count == 0) return const SizedBox.shrink();
 
-                                      // 2. Tìm Min Max
                                       double chartMinY = 999;
                                       double chartMaxY = -999;
                                       List<FlSpot> spots = [];
                                       
                                       for (int i = 0; i < count; i++) {
-                                        double temp = danhSachDuBao[i].temperature?.celsius ?? 0;
+                                        // ĐÃ ÁP DỤNG ĐỘ C/ ĐỘ F LÊN BIỂU ĐỒ
+                                        double temp = _getTemp(danhSachDuBao[i].temperature).toDouble();
                                         spots.add(FlSpot(i.toDouble(), temp));
                                         if (temp < chartMinY) chartMinY = temp;
                                         if (temp > chartMaxY) chartMaxY = temp;
                                       }
 
-                                      // 3. Tách biến lineBarData ra ngoài để cấu hình Tooltip luôn hiển thị
+                                      // Độ F nhảy số lớn hơn nên mình phải nới trần/sàn đồ thị rộng ra hơn Độ C một chút xíu
+                                      double paddingY = isCelsius ? 5 : 10; 
+
                                       final lineBarData = LineChartBarData(
                                         spots: spots,
                                         isCurved: true,
@@ -464,17 +568,16 @@ class WeatherScreen extends StatelessWidget {
                                       );
 
                                       return SizedBox(
-                                        height: 210, // Tăng chiều cao lên để chứa mấy con số lơ lửng
+                                        height: 210, 
                                         child: LineChart(
                                           LineChartData(
                                             gridData: const FlGridData(show: false), 
                                             borderData: FlBorderData(show: false), 
                                             minX: 0,
                                             maxX: (count - 1).toDouble(),
-                                            minY: chartMinY - 3, 
-                                            maxY: chartMaxY + 6, // Nâng trần nhà lên cao thêm 6 độ để không cắt mất chữ
+                                            minY: chartMinY - (paddingY / 2), 
+                                            maxY: chartMaxY + paddingY, 
                                             
-                                            // ÉP NHIỆT ĐỘ LUÔN HIỂN THỊ TRÊN TẤT CẢ CÁC ĐIỂM
                                             showingTooltipIndicators: spots.map((spot) {
                                               return ShowingTooltipIndicators([
                                                 LineBarSpot(lineBarData, 0, spot),
@@ -501,7 +604,6 @@ class WeatherScreen extends StatelessWidget {
                                                         child: Column(
                                                           mainAxisSize: MainAxisSize.min,
                                                           children: [
-                                                            // Tôi lấy luôn hàm màu gốc để icon mây màu xám, icon mưa màu xanh cho nghệ
                                                             Icon(
                                                               _getWeatherIcon(hourly.weatherConditionCode),
                                                               color: _getWeatherIconColor(hourly.weatherConditionCode), 
@@ -520,20 +622,18 @@ class WeatherScreen extends StatelessWidget {
                                             ),
                                             
                                             lineBarsData: [lineBarData],
-                                            
-                                            // ĐỘ LẠI TOOLTIP: Làm tàng hình cái hộp nền
                                             lineTouchData: LineTouchData(
-                                              enabled: false, // Tắt cảm ứng vì chữ đã hiện chết rồi
+                                              enabled: false, 
                                               touchTooltipData: LineTouchTooltipData(
-                                                getTooltipColor: (touchedSpot) => Colors.transparent, // Làm trong suốt cái hộp
+                                                getTooltipColor: (touchedSpot) => Colors.transparent, 
                                                 tooltipPadding: EdgeInsets.zero,
-                                                tooltipMargin: 8, // Khoảng cách chữ bay lên so với dấu chấm
+                                                tooltipMargin: 8, 
                                                 getTooltipItems: (touchedSpots) {
                                                   return touchedSpots.map((spot) {
                                                     return LineTooltipItem(
                                                       "${spot.y.round()}°",
                                                       TextStyle(
-                                                        color: textColor, // Chữ trắng/đen theo chế độ sáng tối
+                                                        color: textColor,
                                                         fontWeight: FontWeight.bold, 
                                                         fontSize: 16
                                                       ),
@@ -551,11 +651,7 @@ class WeatherScreen extends StatelessWidget {
                                   const SizedBox(height: 20),
                                   Text(
                                     "Dự báo 5 ngày tới",
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 18,
-                                      color: textColor,
-                                    ),
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: textColor),
                                   ),
                                   const SizedBox(height: 15),
 
@@ -575,7 +671,6 @@ class WeatherScreen extends StatelessWidget {
                                             color: Colors.blueAccent, 
                                             size: 40
                                         ),
-                                        
                                         Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
@@ -586,9 +681,8 @@ class WeatherScreen extends StatelessWidget {
                                             ),
                                           ],
                                         ),
-                                        
                                         Text(
-                                          "${ngayMai.temperature?.celsius?.round() ?? '--'}°", 
+                                          "${_getTemp(ngayMai.temperature)}°", 
                                           style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: textColor)
                                         ),
                                       ],
@@ -597,23 +691,42 @@ class WeatherScreen extends StatelessWidget {
 
                                   const SizedBox(height: 20),
 
-                                  // THÔNG SỐ KHẢ NĂNG MƯA, UVI...
+                                  // THÔNG SỐ KHẢ NĂNG MƯA
                                   Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                                    children: [
-                                      _buildSquareStat(Icons.umbrella, Colors.deepPurpleAccent, "Khả năng", "68%", isDark),
-                                      _buildSquareStat(Icons.water_drop, Colors.blue, "Lượng mưa", "0.9mm", isDark),
-                                      _buildSquareStat(Icons.air, Colors.grey, "Sức gió", "18km/h", isDark),
-                                      _buildSquareStat(Icons.wb_sunny, Colors.orange, "UVI", "02", isDark),
-                                    ],
+                                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                                          children: [
+                                            _buildSquareStat(
+                                              Icons.umbrella, 
+                                              Colors.deepPurpleAccent, 
+                                              "Khả năng", 
+                                              // Dùng toán tử ép kiểu hoặc đọc trực tiếp từ JSON thô của mốc dự báo đầu tiên
+                                              "${(((danhSachDuBao.isNotEmpty && danhSachDuBao[0].toJson()?['pop'] != null) 
+                                                  ? (danhSachDuBao[0].toJson()?['pop'] as num).toDouble() 
+                                                  : 0.0) * 100).round()}%", 
+                                              isDark
+                                            ),
+                                            
+                                            // ĐÃ LẤY LƯỢNG MƯA THẬT 1 GIỜ QUA TỪ API VÀ ÉP ĐƠN VỊ
+                                            _buildSquareStat(Icons.water_drop, Colors.blue, "Lượng mưa", _getRain(dataThoiTiet.rainLastHour ?? dataThoiTiet.rainLast3Hours), isDark),
+                                            
+                                            // ĐÃ LẤY GIÓ THẬT TỪ API VÀ ÉP ĐƠN VỊ
+                                            _buildSquareStat(Icons.air, Colors.grey, "Sức gió", _getWindSpeed(dataThoiTiet.windSpeed), isDark),
+                                            
+                                            _buildSquareStat(
+                                              Icons.speed, 
+                                              Colors.orange, 
+                                              "Áp suất", 
+                                              "${dataThoiTiet.pressure?.round() ?? 0} hPa", 
+                                              isDark
+                                            ),
+                                          ],
                                   ),
 
                                   const SizedBox(height: 30),
 
-                                  // ĐOẠN NÀY LỌC RA NHỮNG NGÀY TIẾP THEO VÀ TÍNH MIN/MAX
+                                  // DANH SÁCH CÁC NGÀY TIẾP THEO
                                   Builder(
                                     builder: (context) {
-                                      // 1. Gom nhóm tất cả dự báo 3 tiếng thành từng ngày riêng biệt
                                       Map<String, List<Weather>> gomNgay = {};
                                       for (var w in danhSachDuBao) {
                                         if (w.date != null) {
@@ -625,43 +738,37 @@ class WeatherScreen extends StatelessWidget {
                                         }
                                       }
 
-                                      // 2. Loại bỏ Hôm nay và Ngày mai ra khỏi danh sách (vì đã hiện ở trên rồi)
                                       String homNay = DateFormat('yyyy-MM-dd').format(DateTime.now());
-                                      String ngayMai = DateFormat('yyyy-MM-dd').format(DateTime.now().add(const Duration(days: 1)));
+                                      String ngayMaiStr = DateFormat('yyyy-MM-dd').format(DateTime.now().add(const Duration(days: 1)));
                                       gomNgay.remove(homNay);
-                                      gomNgay.remove(ngayMai);
+                                      gomNgay.remove(ngayMaiStr);
 
-                                      // 3. Quét từng ngày để tìm Min/Max thực sự
                                       return Column(
                                         children: gomNgay.entries.map((entry) {
                                           List<Weather> dsTrongNgay = entry.value;
                                           
-                                          // Đặt biến lót đường để tìm Min/Max
                                           double dailyMin = 999;
                                           double dailyMax = -999;
-                                          Weather thoiTietDaiDien = dsTrongNgay.first; // Tạm lấy mốc đầu làm đại diện
+                                          Weather thoiTietDaiDien = dsTrongNgay.first; 
 
                                           for (var w in dsTrongNgay) {
-                                            double min = w.tempMin?.celsius ?? 999;
-                                            double max = w.tempMax?.celsius ?? -999;
+                                            // ĐÃ ÁP DỤNG ĐỘ C/F VÀO DANH SÁCH 5 NGÀY
+                                            double min = _getTemp(w.tempMin).toDouble();
+                                            double max = _getTemp(w.tempMax).toDouble();
                                             
                                             if (min < dailyMin) dailyMin = min;
                                             if (max > dailyMax) dailyMax = max;
                                             
-                                            // Ưu tiên lấy mốc giữa trưa (11h-15h) làm Icon đại diện cho cả ngày
                                             if (w.date!.hour >= 11 && w.date!.hour <= 15) {
                                               thoiTietDaiDien = w;
                                             }
                                           }
 
-                                          // Định dạng ngày tháng năm
                                           String dateStr = DateFormat('dd/MM').format(thoiTietDaiDien.date!); 
                                           String thuMay = DateFormat('EEEE', 'vi_VN').format(thoiTietDaiDien.date!); 
-                                          // Viết hoa chữ cái đầu của Thứ (VD: "thứ năm" -> "Thứ Năm")
                                           thuMay = thuMay[0].toUpperCase() + thuMay.substring(1); 
 
                                           return Padding(
-                                            
                                             padding: const EdgeInsets.only(bottom: 10.0),
                                             child: GestureDetector(
                                               onTap: () {
@@ -669,27 +776,28 @@ class WeatherScreen extends StatelessWidget {
                                                   context,
                                                   MaterialPageRoute(
                                                     builder: (context) => DailyDetailScreen(
-                                                      dailyData: dsTrongNgay, // Ném toàn bộ data của ngày đó qua
+                                                      dailyData: dsTrongNgay, 
                                                       isDark: isDark,
                                                     ),
                                                   ),
                                                 );
                                               },
-                                            child: _buildDailyCard(
-                                              "$thuMay, $dateStr", 
-                                              thoiTietDaiDien.weatherDescription ?? "Không rõ",
-                                              "↑ ${dailyMax.round()}°   ↓ ${dailyMin.round()}°", // ĐÃ TÍNH RA SỐ CHUẨN
-                                              _getWeatherIcon(thoiTietDaiDien.weatherConditionCode),
-                                              _getWeatherIconColor(thoiTietDaiDien.weatherConditionCode), 
-                                              isDark,
-                                            ),
+                                              child: _buildDailyCard(
+                                                "$thuMay, $dateStr", 
+                                                thoiTietDaiDien.weatherDescription ?? "Không rõ",
+                                                "↑ ${dailyMax.round()}°   ↓ ${dailyMin.round()}°", 
+                                                "${thoiTietDaiDien.humidity?.round() ?? 0}%",
+                                                _getWeatherIcon(thoiTietDaiDien.weatherConditionCode),
+                                                _getWeatherIconColor(thoiTietDaiDien.weatherConditionCode), 
+                                                isDark,
+                                              ),
                                             ),
                                           );
                                         }).toList(),
                                       );
                                     }
                                   ),
-                                  const SizedBox(height: 20), // Tẹo không gian rỗng ở dưới cùng kéo cho dễ
+                                  const SizedBox(height: 20), 
                                 ],
                               ),
                             ),
@@ -702,7 +810,7 @@ class WeatherScreen extends StatelessWidget {
               );
             }
 
-            // 4. TRẠNG THÁI MẶC ĐỊNH (Initial) KHI CHƯA LÀM GÌ CẢ
+            // 4. TRẠNG THÁI MẶC ĐỊNH
             return const Scaffold(
               backgroundColor: Colors.black,
               body: Center(
@@ -715,7 +823,7 @@ class WeatherScreen extends StatelessWidget {
     );
   }
 
-  // Helper method: Cục hình vuông thông số
+  // --- CÁC HÀM HELPER GIỮ NGUYÊN BÊN DƯỚI NÀY ---
   Widget _buildSquareStat(
     IconData icon,
     Color iconColor,
@@ -743,19 +851,17 @@ class WeatherScreen extends StatelessWidget {
     );
   }
   
-  // Helper method: Dịch mã API sang Màu sắc tương ứng của thời tiết
   Color _getWeatherIconColor(int? code) {
-    if (code == null) return Colors.grey; // Lỗi thì màu xám
-    if (code >= 200 && code < 300) return Colors.deepPurpleAccent; // Sấm sét màu tím
-    if (code >= 300 && code < 600) return Colors.blue; // Mưa màu xanh
-    if (code >= 600 && code < 700) return Colors.lightBlueAccent; // Tuyết màu xanh nhạt
-    if (code >= 700 && code < 800) return Colors.blueGrey; // Sương mù màu xám xanh
-    if (code == 800) return Colors.orange; // Nắng đẹp màu cam
-    if (code > 800 && code <= 804) return Colors.grey; // Nhiều mây màu xám
-    return Colors.grey; // Mặc định
+    if (code == null) return Colors.grey; 
+    if (code >= 200 && code < 300) return Colors.deepPurpleAccent; 
+    if (code >= 300 && code < 600) return Colors.blue; 
+    if (code >= 600 && code < 700) return Colors.lightBlueAccent; 
+    if (code >= 700 && code < 800) return Colors.blueGrey; 
+    if (code == 800) return Colors.orange; 
+    if (code > 800 && code <= 804) return Colors.grey; 
+    return Colors.grey; 
   }
 
-  // Helper method: Câu chào/Lời khuyên tự động theo thời tiết
   String _getWeatherQuote(int? code) {
     if (code == null) return "Chúc bạn một ngày tốt lành!";
     if (code >= 200 && code < 300) return "Có sấm chớp, tìm nơi trú ẩn an toàn nhé!";
@@ -767,7 +873,6 @@ class WeatherScreen extends StatelessWidget {
     return "Thời tiết thay đổi, nhớ chú ý sức khỏe nhé!";
   }
 
-  // Helper method: Dịch mã API sang Icon của Flutter
   IconData _getWeatherIcon(int? code) {
     if (code == null) return Icons.cloud; 
     if (code >= 200 && code < 300) return Icons.thunderstorm; 
@@ -780,11 +885,11 @@ class WeatherScreen extends StatelessWidget {
     return Icons.cloud; 
   }
 
-  // Helper method: Thanh dự báo từng ngày
   Widget _buildDailyCard(
     String date,
     String status,
     String temp,
+    String humidity,
     IconData icon,
     Color iconColor,
     bool isDark,
@@ -798,7 +903,7 @@ class WeatherScreen extends StatelessWidget {
     final textColor = isDark ? Colors.white : Colors.black87;
     final subTextColor = isDark ? Colors.grey.shade400 : Colors.black54;
 
-    return Container(
+return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
       decoration: BoxDecoration(
         color: itemBoxGlassColor,
@@ -817,31 +922,30 @@ class WeatherScreen extends StatelessWidget {
                 children: [
                   Text(
                     date,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: textColor,
-                    ),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: textColor),
                   ),
-                  Text(
-                    status,
-                    style: TextStyle(color: subTextColor, fontSize: 13),
+                  
+                  // 2. SỬA LẠI CHỖ HIỂN THỊ STATUS THÀNH 1 ROW ĐỂ CHỨA THÊM ĐỘ ẨM
+                  Row(
+                    children: [
+                      Text(status, style: TextStyle(color: subTextColor, fontSize: 13)),
+                      const SizedBox(width: 10),
+                      const Icon(Icons.water_drop, color: Colors.blueAccent, size: 12),
+                      const SizedBox(width: 2),
+                      Text(humidity, style: const TextStyle(color: Colors.blueAccent, fontSize: 13, fontWeight: FontWeight.bold)),
+                    ],
                   ),
                 ],
               ),
             ],
           ),
-          Text(
-            temp,
-            style: TextStyle(fontWeight: FontWeight.bold, color: textColor),
-          ),
+          Text(temp, style: TextStyle(fontWeight: FontWeight.bold, color: textColor)),
         ],
       ),
     );
   }
 }
 
-// Widget con: Cục thông tin phụ lớp trên
 class _WeatherExtraInfo extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -877,4 +981,3 @@ class _WeatherExtraInfo extends StatelessWidget {
     );
   }
 }
-
