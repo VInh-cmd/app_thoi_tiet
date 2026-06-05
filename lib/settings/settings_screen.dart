@@ -5,7 +5,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:app_thoi_tiet/bloc/weather_bloc_bloc.dart';
 import '../search/search_screen.dart';
 import 'package:geolocator/geolocator.dart';
-import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
@@ -248,7 +247,7 @@ Future<void> _showTestNotification(String title, String body) async {
                 title: Text("Cảnh báo thời tiết xấu", style: TextStyle(color: textColor)),
                 subtitle: Text("Bão, mưa to, sương mù dày đặc", style: TextStyle(color: subTextColor)),
                 value: badWeatherAlert,
-                activeColor: Colors.blue,
+                activeThumbColor: Colors.blue,
                 onChanged: (bool value) {
                 // 1. Cập nhật Giao diện ngay lập tức (Để trong setState)
                 setState(() {
@@ -283,7 +282,7 @@ Future<void> _showTestNotification(String title, String body) async {
                 title: Text("Tóm tắt dự báo hằng ngày", style: TextStyle(color: textColor)),
                 subtitle: Text("Gửi thông báo vào mỗi buổi sáng", style: TextStyle(color: subTextColor)),
                 value: dailySummary,
-                activeColor: Colors.blue,
+                activeThumbColor: Colors.blue,
                 onChanged: (bool value) {
                   setState(() {
                     dailySummary = value;

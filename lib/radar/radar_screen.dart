@@ -124,7 +124,10 @@ class _RadarScreenState extends State<RadarScreen> {
               // LỚP 2: RADAR TỪ OPENWEATHERMAP (Thay đổi linh hoạt theo biến _currentLayer)
               TileLayer(
                 urlTemplate: 'https://tile.openweathermap.org/map/$_currentLayer/{z}/{x}/{y}.png?appid=$openWeatherApiKey',
-
+                panBuffer: 2,  // Lén tải trước 2 vòng gạch xung quanh màn hình
+                keepBuffer: 8,
+                maxNativeZoom: 10, // Chạm mốc này thì ngừng gọi API, tự kéo giãn ảnh
+                maxZoom: 18,
               ),
 
               MarkerLayer(
@@ -140,23 +143,11 @@ class _RadarScreenState extends State<RadarScreen> {
             ],
           ),
           
+          // ĐẶT CỤC NÀY VÀO TRONG STACK, DƯỚI CÁI FLUTTERMAP NHÉ BÁC
           Positioned(
-            top: 16,
-            left: 20,
-            right: 20,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.black.withAlpha(180),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white24),
-              ),
-              child: Text(
-                'Đang xem: $_layerName. Chạm vào bản đồ để ghim.',
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-                textAlign: TextAlign.center,
-              ),
-            ),
+            bottom: 30, // Nằm cách đáy 30px
+            left: 20,   // Nằm sát lề trái 20px
+            child: _buildDynamicLegend(),
           ),
           
           Positioned(
@@ -196,6 +187,68 @@ class _RadarScreenState extends State<RadarScreen> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+  // HÀM VẼ THANH CHÚ GIẢI ĐỘNG THEO LỚP BẢN ĐỒ
+  Widget _buildDynamicLegend() {
+    List<Color> colors;
+    List<String> labels;
+
+    // Xét xem đang bật lớp nào để tô màu cho đúng
+    if (_currentLayer == 'temp_new') {
+      // Dải màu nhiệt độ: Tím (rất lạnh) -> Xanh -> Vàng -> Đỏ (rất nóng)
+      colors = [Colors.purple, Colors.blue, Colors.green, Colors.yellow, Colors.red];
+      labels = ["-20°C", "10°C", "40°C"];
+    } else if (_currentLayer == 'clouds_new') {
+      // Dải màu mây: Trong suốt -> Trắng mờ -> Trắng đục
+      colors = [Colors.white.withAlpha(0), Colors.white54, Colors.white];
+      labels = ["Ít", "Vừa", "Nhiều"];
+    } else { 
+      // Mặc định là Lượng mưa
+      colors = [Colors.cyanAccent, Colors.green, Colors.yellow, Colors.red, Colors.purple];
+      labels = ["Nhẹ", "Vừa", "To"];
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.black.withAlpha(180), 
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Tên chú thích tự động đổi theo _layerName
+          Text(
+            "Cường độ $_layerName", 
+            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)
+          ),
+          const SizedBox(height: 8),
+          
+          Container(
+            width: 150,
+            height: 10,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(5),
+              gradient: LinearGradient(colors: colors), // Gọi biến danh sách màu ở trên
+            ),
+          ),
+          const SizedBox(height: 5),
+          
+          SizedBox(
+            width: 150,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(labels[0], style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                Text(labels[1], style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                Text(labels[2], style: const TextStyle(color: Colors.white70, fontSize: 11)),
+              ],
+            ),
+          )
         ],
       ),
     );

@@ -7,6 +7,8 @@ import 'dart:ui';
 import 'weather/weather_screen.dart';
 import 'search/search_screen.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
 
 void main() async {
   // 1. Dòng này bắt buộc phải có khi hàm main biến thành async
@@ -14,11 +16,27 @@ void main() async {
   
   // 2. Tải bộ từ điển tiếng Việt (vi_VN) vào hệ thống
   await initializeDateFormatting('vi_VN', null); 
+
+  // ===============================================================
+  // 3. KHỞI TẠO THƯ VIỆN THÔNG BÁO (THUỐC GIẢI CHO LỖI NULL)
+  // ===============================================================
+  final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
   
-  // 3. Sau khi tải xong mới chạy app
+  // Cấu hình Icon mặc định cho Android (lấy icon app mặc định)
+  const AndroidInitializationSettings initializationSettingsAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
+  
+  // Gộp cấu hình lại
+  const InitializationSettings initializationSettings = InitializationSettings(
+    android: initializationSettingsAndroid,
+  );
+  
+  // Kích hoạt!
+  await flutterLocalNotificationsPlugin.initialize(settings: initializationSettings);
+  // ===============================================================
+  
+  // 4. Sau khi tải xong mới chạy app
   runApp(const MyApp());
 }
-
 class MyCustomScrollBehavior extends MaterialScrollBehavior {
   @override
   Set<PointerDeviceKind> get dragDevices => {
