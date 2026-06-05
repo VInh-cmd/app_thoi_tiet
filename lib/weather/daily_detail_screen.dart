@@ -9,7 +9,6 @@ class DailyDetailScreen extends StatefulWidget {
   final List<Weather> dailyData; 
   final bool isDark;
   
-
   const DailyDetailScreen({
     super.key,
     required this.dailyData,
@@ -56,7 +55,8 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
     }
   }
 
-   String _getRain(double? rainMm) {
+  // Helper quy đổi Lượng mưa
+  String _getRain(double? rainMm) {
     double rain = rainMm ?? 0.0;
     if (isMm) {
       return "${rain.toStringAsFixed(1)} mm";
@@ -64,18 +64,31 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
       return "${(rain * 0.0393701).toStringAsFixed(2)} in";
     }
   }
+
   @override
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
     final dailyData = widget.dailyData;
-    // Lấy mốc thời tiết giữa trưa làm đại diện (nếu có), không thì lấy mốc đầu tiên
+    
+    // Lấy mốc thời tiết giữa trưa làm đại diện, đồng thời quét luôn Khả năng mưa lớn nhất (Max PoP)
     Weather thoiTietDaiDien = widget.dailyData.first;
+    double maxPop = 0;
+
     for (var w in widget.dailyData) {
+      // 1. Quét tìm mốc giữa trưa
       if (w.date!.hour >= 11 && w.date!.hour <= 15) {
         thoiTietDaiDien = w;
-        break;
       }
+      // 2. Quét tìm Khả năng mưa lớn nhất trong ngày
+      try {
+        if (w.toJson()?['pop'] != null) {
+          double currentPop = (w.toJson()?['pop'] as num).toDouble();
+          if (currentPop > maxPop) maxPop = currentPop;
+        }
+      } catch (_) {}
     }
+
+    String dailyPopString = "${(maxPop * 100).round()}%"; // Đã có Khả năng mưa để nhét vào UI
 
     String dateStr = DateFormat('dd/MM/yyyy').format(thoiTietDaiDien.date!);
     String thuMay = DateFormat('EEEE', 'vi_VN').format(thoiTietDaiDien.date!);
@@ -148,7 +161,7 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
                               "Diễn biến trong ngày",
                               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: textColor),
                             ),
-                            const SizedBox(height: 25), // Tăng khoảng cách ra xíu
+                            const SizedBox(height: 25), 
                             
                             // ==========================================
                             // BÊ NGUYÊN BIỂU ĐỒ ĐƯỜNG CONG VÀO ĐÂY
@@ -171,7 +184,7 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
                                 final lineBarData = LineChartBarData(
                                   spots: spots,
                                   isCurved: true,
-                                  color: Colors.blueAccent, // Đổi màu xanh cho khác màn chính
+                                  color: Colors.blueAccent, 
                                   barWidth: 4,
                                   isStrokeCapRound: true,
                                   dotData: const FlDotData(show: true),
@@ -205,7 +218,7 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
                                         bottomTitles: AxisTitles(
                                           sideTitles: SideTitles(
                                             showTitles: true,
-                                            reservedSize: 40, // Rút gọn icon mây mưa lại vì đã có list ở dưới
+                                            reservedSize: 40, 
                                             interval: 1,
                                             getTitlesWidget: (value, meta) {
                                               int index = value.toInt();
@@ -221,9 +234,7 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
                                           ),
                                         ),
                                       ),
-                                      
                                       lineBarsData: [lineBarData],
-                                      
                                       lineTouchData: LineTouchData(
                                         enabled: false, 
                                         touchTooltipData: LineTouchTooltipData(
@@ -246,15 +257,11 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
                               }
                             ),
                             
-                            const SizedBox(height: 20),
-
-                            // In ra các mốc giờ (0h, 3h, 6h, 9h...)
                             const SizedBox(height: 30),
                             
                             // Câu tóm tắt "chuẩn Apple"
                             Center(
                               child: Text(
-                                // Sửa thành _getTemp và tự động hiện °C hay °F
                                 "Tóm tắt: ${thoiTietDaiDien.weatherDescription ?? 'Không rõ'} với nhiệt độ cảm nhận khoảng ${_getTemp(thoiTietDaiDien.tempFeelsLike)}${isCelsius ? '°C' : '°F'}.",
                                 style: TextStyle(fontSize: 15, color: textColor, fontStyle: FontStyle.italic),
                                 textAlign: TextAlign.center,
@@ -263,16 +270,19 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
                             
                             const SizedBox(height: 25),
                             
-                            // LƯỚI BENTO BOX (2 hàng x 2 cột)
+                            // ==========================================
+                            // LƯỚI BENTO BOX XỊN SÒ MỚI (3 Hàng x 2 Cột = 6 Thông số)
+                            // ==========================================
+                            
+                            // Hàng 1: Khả năng mưa & Lượng mưa
                             Row(
                               children: [
                                 Expanded(
                                   child: _buildBentoBox(
-                                    icon: Icons.umbrella, // Đổi icon thành cây dù
-                                    title: "Lượng mưa", 
-                                    // Tự động tìm lượng mưa trong 3h hoặc 1h qua
-                                    value: _getRain(thoiTietDaiDien.rainLast3Hours ?? thoiTietDaiDien.rainLastHour), 
-                                    iconColor: Colors.lightBlue, // Đổi màu xanh cho hợp với mưa
+                                    icon: Icons.umbrella, 
+                                    title: "Khả năng mưa", 
+                                    value: dailyPopString, // Gọi string % mưa ở đây 
+                                    iconColor: Colors.deepPurpleAccent, 
                                     bgColor: isDark ? Colors.white.withAlpha(13) : Colors.white.withAlpha(102),
                                     borderColor: borderColor,
                                     textColor: textColor,
@@ -280,6 +290,25 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 15),
+                                Expanded(
+                                  child: _buildBentoBox(
+                                    icon: Icons.water_drop, 
+                                    title: "Lượng mưa",
+                                    value: _getRain(thoiTietDaiDien.rainLast3Hours ?? thoiTietDaiDien.rainLastHour),
+                                    iconColor: Colors.lightBlue,
+                                    bgColor: isDark ? Colors.white.withAlpha(13) : Colors.white.withAlpha(102),
+                                    borderColor: borderColor,
+                                    textColor: textColor,
+                                    subTextColor: subTextColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 15),
+
+                            // Hàng 2: Sức gió & Độ ẩm
+                            Row(
+                              children: [
                                 Expanded(
                                   child: _buildBentoBox(
                                     icon: Icons.air,
@@ -292,9 +321,24 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
                                     subTextColor: subTextColor,
                                   ),
                                 ),
+                                const SizedBox(width: 15),
+                                Expanded(
+                                  child: _buildBentoBox(
+                                    icon: Icons.water, // Icon gợn nước cho độ ẩm
+                                    title: "Độ ẩm",
+                                    value: "${thoiTietDaiDien.humidity?.round() ?? 0}%",
+                                    iconColor: Colors.blueAccent,
+                                    bgColor: isDark ? Colors.white.withAlpha(13) : Colors.white.withAlpha(102),
+                                    borderColor: borderColor,
+                                    textColor: textColor,
+                                    subTextColor: subTextColor,
+                                  ),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 15),
+
+                            // Hàng 3: Áp suất & Cảm nhận
                             Row(
                               children: [
                                 Expanded(
@@ -302,7 +346,7 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
                                     icon: Icons.speed,
                                     title: "Áp suất",
                                     value: "${thoiTietDaiDien.pressure?.round() ?? 0} hPa",
-                                    iconColor: Colors.deepPurpleAccent,
+                                    iconColor: Colors.purpleAccent,
                                     bgColor: isDark ? Colors.white.withAlpha(13) : Colors.white.withAlpha(102),
                                     borderColor: borderColor,
                                     textColor: textColor,
@@ -312,10 +356,10 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
                                 const SizedBox(width: 15),
                                 Expanded(
                                   child: _buildBentoBox(
-                                    icon: Icons.water_drop, // Đổi sang icon giọt nước
-                                    title: "Độ ẩm",
-                                    value: "${thoiTietDaiDien.humidity?.round() ?? 0}%", // Lấy đúng biến thoiTietDaiDien và ép %
-                                    iconColor: Colors.blueAccent, // Đổi sang màu xanh dương dương của nước
+                                    icon: Icons.thermostat,
+                                    title: "Cảm nhận",
+                                    value: "${_getTemp(thoiTietDaiDien.tempFeelsLike)}°",
+                                    iconColor: Colors.orange,
                                     bgColor: isDark ? Colors.white.withAlpha(13) : Colors.white.withAlpha(102),
                                     borderColor: borderColor,
                                     textColor: textColor,
@@ -324,7 +368,7 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 20), // Đệm thêm xíu đáy cho đẹp
+                            const SizedBox(height: 40), // Đệm đáy cho đỡ bị sát màn hình
                           ],
                         ),
                       ),
@@ -343,10 +387,12 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
   IconData _getWeatherIcon(int? code) {
     if (code == null) return Icons.cloud;
     if (code >= 200 && code < 300) return Icons.thunderstorm;
-    if (code >= 300 && code < 600) return Icons.water_drop;
+    if (code >= 300 && code < 400) return Icons.grain;
+    if (code >= 500 && code < 600) return Icons.water_drop;
     if (code >= 600 && code < 700) return Icons.ac_unit;
     if (code >= 700 && code < 800) return Icons.foggy;
     if (code == 800) return Icons.wb_sunny;
+    if (code > 800 && code <= 804) return Icons.cloud;
     return Icons.cloud;
   }
 
@@ -359,9 +405,8 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
     if (code == 800) return Colors.orange;
     return Colors.grey;
   }
-}
 
-// Hàm tạo Hộp Bento vuông vức
+  // Hàm tạo Hộp Bento vuông vức
   Widget _buildBentoBox({
     required IconData icon,
     required String title,
@@ -376,13 +421,13 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
       padding: const EdgeInsets.symmetric(vertical: 25, horizontal: 15),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(25), // Bo góc sâu nhìn cho xịn
+        borderRadius: BorderRadius.circular(25), 
         border: Border.all(color: borderColor, width: 1.5),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: iconColor, size: 36), // Icon bự nằm giữa
+          Icon(icon, color: iconColor, size: 36), 
           const SizedBox(height: 15),
           Text(
             value,
@@ -397,3 +442,4 @@ class _DailyDetailScreenState extends State<DailyDetailScreen> {
       ),
     );
   }
+}

@@ -5,7 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart'; 
 import 'package:latlong2/latlong.dart';
-import 'package:shared_preferences/shared_preferences.dart'; // THÊM DÒNG NÀY ĐỂ ĐỌC CÀI ĐẶT
+import 'package:shared_preferences/shared_preferences.dart'; 
 import '../weather/daily_detail_screen.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../radar/radar_screen.dart';
@@ -15,9 +15,8 @@ import 'package:app_thoi_tiet/app_state.dart';
 import 'package:app_thoi_tiet/bloc/weather_bloc_bloc.dart';
 import 'package:weather/weather.dart'; 
 import 'dart:io';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart'; // ĐỂ APP HIỂU ĐƯỢC FILE ẢNH TỪ BỘ NHỚ MÁY
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'; 
 
-// 1. CHUYỂN THÀNH STATEFUL WIDGET ĐỂ LOAD TRẠNG THÁI CÀI ĐẶT
 class WeatherScreen extends StatefulWidget {
   final Position position;
 
@@ -28,52 +27,43 @@ class WeatherScreen extends StatefulWidget {
 }
 
 class _WeatherScreenState extends State<WeatherScreen> {
-  // Biến lưu trạng thái độ C hay độ F
   bool isCelsius = true; 
   bool isKmh = true;
   bool isMm = true;
   String? customLightBg;
   String? customDarkBg;
+  
   @override
   void initState() {
     super.initState();
     _loadSettings();
   }
 
-  // Hàm móc vào kho lưu trữ để xem user đang chọn độ gì
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
       isCelsius = prefs.getBool('isCelsius') ?? true;
       isKmh = prefs.getBool('isKmh') ?? true;
       isMm = prefs.getBool('isMm') ?? true;
-      
-      // ĐỌC ĐƯỜNG DẪN ẢNH TỪ KHO LÊN:
       customLightBg = prefs.getString('customLightBg');
       customDarkBg = prefs.getString('customDarkBg');
     });
   }
-  // 1. Khai báo máy phát thông báo ở đây
+  
   final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
 
-  // 2. Hàm cheat: Bắn thông báo lấy data thật từ API (Chỉ bắn 1 lần 1 ngày)
   Future<void> _checkAndFireDailySummary(Weather weather) async {
     final prefs = await SharedPreferences.getInstance();
-    
-    // Check xem user có bật công tắc không
     final isDailyEnabled = prefs.getBool('dailySummary') ?? false;
     if (!isDailyEnabled) return; 
 
-    // Lấy chuỗi ngày tháng của hôm nay (VD: "2026-06-04")
     final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
     final lastSummaryDate = prefs.getString('lastSummaryDate') ?? '';
 
-    // Nếu hôm nay chưa thông báo thì mới bắn
+    // Tạm mở comment để bác test, sau này nhớ bỏ // ra nhé
     //if (todayStr != lastSummaryDate) {
-      // Đánh dấu là hôm nay đã bắn rồi, cấm spam
       //await prefs.setString('lastSummaryDate', todayStr);
 
-      // TRÍCH XUẤT DATA THẬT TỪ API
       final temp = _getTemp(weather.temperature);
       final desc = weather.weatherDescription ?? 'Không rõ';
       final city = weather.areaName ?? 'Vị trí của bạn';
@@ -81,61 +71,69 @@ class _WeatherScreenState extends State<WeatherScreen> {
       const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
         'daily_summary', 'Tóm tắt hằng ngày',
         channelDescription: 'Bản tin thời tiết mỗi ngày',
-        importance: Importance.high,
+        importance: Importance.max,
         priority: Priority.high,
+        icon: '@mipmap/ic_launcher',
       );
       const NotificationDetails platformDetails = NotificationDetails(android: androidDetails);
 
-      // Nổ thông báo ting ting!
       await flutterLocalNotificationsPlugin.show(
-        id: 1, // ID là 1 (khác với số 0 của báo bão để không bị đè nhau)
+        id: 1,
         title: "🌤️ Bản tin thời tiết hôm nay",
         body: "$city: $temp°, $desc. Chúc bạn một ngày tốt lành!",
-        notificationDetails: platformDetails,
+        payload: "daily_summary",
       );
     //}
   }
-  // Hàm Helper: Tự động nhả ra độ C hoặc độ F dựa theo cài đặt
+
   int _getTemp(Temperature? temp) {
     if (temp == null) return 0;
     return (isCelsius ? temp.celsius?.round() : temp.fahrenheit?.round()) ?? 0;
   }
-  // Hàm quy đổi Tốc độ gió (Mặc định API trả về m/s)
+
   String _getWindSpeed(double? speedMs) {
     if (speedMs == null) return "0 ${isKmh ? 'km/h' : 'm/s'}";
     if (isKmh) {
-      return "${(speedMs * 3.6).round()} km/h"; // 1 m/s = 3.6 km/h
+      return "${(speedMs * 3.6).round()} km/h"; 
     } else {
       return "${speedMs.round()} m/s";
     }
   }
 
-  // Hàm quy đổi Lượng mưa 
   String _getRain(double? rainMm) {
     double rain = rainMm ?? 0.0;
     if (isMm) {
       return "${rain.toStringAsFixed(1)} mm";
     } else {
-      return "${(rain * 0.0393701).toStringAsFixed(2)} in"; // 1 mm = 0.039 inch
+      return "${(rain * 0.0393701).toStringAsFixed(2)} in"; 
     }
   }
+
+  // BẢO BỐI LẤY % KHẢ NĂNG MƯA
+  String _getPop(Weather w) {
+    try {
+      final pop = w.toJson()?['pop'];
+      if (pop != null) {
+        return "${((pop as num).toDouble() * 100).round()}%";
+      }
+    } catch (_) {}
+    return "0%";
+  }
+
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<bool>(
       valueListenable: isDarkMode,
       builder: (context, isDark, child) {
-        // --- TẠO MỘT CÁI IMAGE PROVIDER KIỂM TRA ĐIỀU KIỆN ---
         ImageProvider bgProvider;
 
         if (isDark) {
-          // Nếu là DarkMode: Check xem có đường dẫn ảnh custom không và file đó có thật sự tồn tại trong máy không
           if (customDarkBg != null && File(customDarkBg!).existsSync()) {
             bgProvider = FileImage(File(customDarkBg!));
           } else {
             bgProvider = const AssetImage('assets/images/darkmode.png');
           }
         } else {
-          // Nếu là LightMode
           if (customLightBg != null && File(customLightBg!).existsSync()) {
             bgProvider = FileImage(File(customLightBg!));
           } else {
@@ -158,13 +156,10 @@ class _WeatherScreenState extends State<WeatherScreen> {
 
         return BlocBuilder<WeatherBlocBloc, WeatherBlocState>(
           builder: (context, state) {
-            // 1. TRẠNG THÁI LOADING
             if (state is WeatherBlocLoading) {
               return Scaffold(
-                // Bác phải giữ nguyên cấu trúc nền hoặc bọc ngoài để tránh làm gãy cây Provider ở trên
                 body: Stack(
                   children: [
-                    // Giữ lại ảnh nền cũ nếu muốn, hoặc chỉ đơn giản là hiện con quay
                     Container(color: isDark ? const Color(0xFF0B131E) : Colors.white),
                     Center(
                       child: Column(
@@ -184,7 +179,6 @@ class _WeatherScreenState extends State<WeatherScreen> {
               );
             }
 
-            // 2. TRẠNG THÁI LỖI
             if (state is WeatherBlocFailure) {
             return Scaffold(
               backgroundColor: const Color(0xFF0F172A), 
@@ -239,7 +233,6 @@ class _WeatherScreenState extends State<WeatherScreen> {
             );
           }
 
-            // 3. TRẠNG THÁI THÀNH CÔNG (HIỂN THỊ DỮ LIỆU)
             if (state is WeatherBlocSuccess) {
               final dataThoiTiet = state.weather;           
               final ngayMai = state.tomorrowWeather;        
@@ -248,11 +241,9 @@ class _WeatherScreenState extends State<WeatherScreen> {
 
               int maxTrongNgay = _getTemp(dataThoiTiet.tempMax);
               int minTrongNgay = _getTemp(dataThoiTiet.tempMin);  
-              // Nếu lỡ bị OpenWeatherMap ép bằng nhau, ta tự đi tìm trong list dự báo theo giờ
               if (maxTrongNgay == minTrongNgay && danhSachDuBao.isNotEmpty) {
                 double tempMaxFind = -999;
                 double tempMinFind = 999;
-                // Quét qua các mốc giờ gần nhất để tìm cực đại, cực tiểu
                 int mocQuet = danhSachDuBao.length > 8 ? 8 : danhSachDuBao.length;
                 for (int i = 0; i < mocQuet; i++) {
                   double t = _getTemp(danhSachDuBao[i].temperature).toDouble();
@@ -318,9 +309,8 @@ class _WeatherScreenState extends State<WeatherScreen> {
                     IconButton(
                       icon: Icon(Icons.menu, color: textColor),
                       onPressed: () async {
-                        // AWAIT ĐỂ CHỜ TRANG CÀI ĐẶT ĐÓNG LẠI THÌ SẼ CẬP NHẬT LẠI NHIỆT ĐỘ NGAY
                         await Navigator.push(context, MaterialPageRoute(builder: (context) => const SettingsScreen()));
-                        _loadSettings(); // Tải lại xem user có đổi độ C sang F không
+                        _loadSettings(); 
                       },
                     ),
                   ],
@@ -344,7 +334,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
                         final selectedLocation = await Navigator.push<LatLng?>(
                           context,
                           MaterialPageRoute(
-                            builder: (context) => RadarScreen(position: widget.position), // Dùng widget.position vì chuyển sang stateful
+                            builder: (context) => RadarScreen(position: widget.position), 
                           ),
                         );
                         if (selectedLocation != null) {
@@ -389,19 +379,16 @@ class _WeatherScreenState extends State<WeatherScreen> {
 
                 body: Stack(
                   children: [
-                    // LỚP 0: ẢNH BACKGROUND
                     Positioned.fill(
                       child: Image(image: bgProvider, fit: BoxFit.cover),
                     ),
 
-                    // LỚP 1: NỬA TRÊN MÀN HÌNH
                     SafeArea(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           const SizedBox(height: 20),
 
-                          // NHIỆT ĐỘ KHỔNG LỒ (ĐÃ ÁP DỤNG ĐỘ C / ĐỘ F)
                           Text(
                             "${_getTemp(dataThoiTiet.temperature)}°",
                             style: TextStyle(
@@ -412,7 +399,6 @@ class _WeatherScreenState extends State<WeatherScreen> {
                             ),
                           ),
 
-                          // Trạng thái thời tiết
                           Text(
                             dataThoiTiet.weatherDescription ?? 'Không có dữ liệu',
                             style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: textColor),
@@ -420,7 +406,6 @@ class _WeatherScreenState extends State<WeatherScreen> {
 
                           const SizedBox(height: 8),
 
-                          // CAO/THẤP (ĐÃ ÁP DỤNG ĐỘ C / ĐỘ F)
                           Text(
                             "↑ $maxTrongNgay°   ↓ $minTrongNgay°",
                             style: TextStyle(fontSize: 16, color: subTextColor),
@@ -428,7 +413,6 @@ class _WeatherScreenState extends State<WeatherScreen> {
                           
                           const SizedBox(height: 15),
 
-                          // Câu quote
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                             decoration: BoxDecoration(
@@ -445,7 +429,6 @@ class _WeatherScreenState extends State<WeatherScreen> {
 
                           const SizedBox(height: 30),
                           
-                          // Khung thông số
                           Container(
                             margin: const EdgeInsets.symmetric(horizontal: 20),
                             padding: const EdgeInsets.symmetric(vertical: 20), 
@@ -458,14 +441,14 @@ class _WeatherScreenState extends State<WeatherScreen> {
                               mainAxisAlignment: MainAxisAlignment.spaceEvenly, 
                               children: [
                                 _WeatherExtraInfo(
-                                  icon: Icons.umbrella_outlined,
-                                  value: "Mưa",
-                                  title: _getRain(dataThoiTiet.rainLastHour ?? dataThoiTiet.rainLast3Hours), // Gọi hàm quy đổi lượng mưa xịn của bác
+                                  icon: Icons.water_drop_outlined, // Đổi sang giọt nước
+                                  value: "Lượng mưa",              // Đổi thành Lượng mưa
+                                  title: _getRain(dataThoiTiet.rainLastHour ?? dataThoiTiet.rainLast3Hours), 
                                   isDark: isDark,
                                 ),
                                 Container(height: 40, width: 1, color: borderColor),
                                 _WeatherExtraInfo(
-                                  icon: Icons.water_drop_outlined,
+                                  icon: Icons.water_drop,
                                   value: "Độ ẩm",
                                   title: "${dataThoiTiet.humidity?.round() ?? 0}%",
                                   isDark: isDark,
@@ -491,7 +474,6 @@ class _WeatherScreenState extends State<WeatherScreen> {
                       ),
                     ),
 
-                    // LỚP 2: THANH KÉO KÍNH MỜ
                     DraggableScrollableSheet(
                       initialChildSize: 0.45,
                       minChildSize: 0.45,
@@ -533,7 +515,6 @@ class _WeatherScreenState extends State<WeatherScreen> {
                                   ),
                                   const SizedBox(height: 15),
 
-                                  // BIỂU ĐỒ THEO GIỜ
                                   Builder(
                                     builder: (context) {
                                       int count = danhSachDuBao.length > 8 ? 8 : danhSachDuBao.length;
@@ -544,14 +525,12 @@ class _WeatherScreenState extends State<WeatherScreen> {
                                       List<FlSpot> spots = [];
                                       
                                       for (int i = 0; i < count; i++) {
-                                        // ĐÃ ÁP DỤNG ĐỘ C/ ĐỘ F LÊN BIỂU ĐỒ
                                         double temp = _getTemp(danhSachDuBao[i].temperature).toDouble();
                                         spots.add(FlSpot(i.toDouble(), temp));
                                         if (temp < chartMinY) chartMinY = temp;
                                         if (temp > chartMaxY) chartMaxY = temp;
                                       }
 
-                                      // Độ F nhảy số lớn hơn nên mình phải nới trần/sàn đồ thị rộng ra hơn Độ C một chút xíu
                                       double paddingY = isCelsius ? 5 : 10; 
 
                                       final lineBarData = LineChartBarData(
@@ -655,7 +634,6 @@ class _WeatherScreenState extends State<WeatherScreen> {
                                   ),
                                   const SizedBox(height: 15),
 
-                                  // CỤC DỰ BÁO NGÀY MAI
                                   Container(
                                     padding: const EdgeInsets.all(20),
                                     decoration: BoxDecoration(
@@ -691,40 +669,25 @@ class _WeatherScreenState extends State<WeatherScreen> {
 
                                   const SizedBox(height: 20),
 
-                                  // THÔNG SỐ KHẢ NĂNG MƯA
                                   Row(
                                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                                           children: [
+                                            // ĐÃ ÁP DỤNG HÀM _getPop NGẮN GỌN
                                             _buildSquareStat(
                                               Icons.umbrella, 
                                               Colors.deepPurpleAccent, 
                                               "Khả năng", 
-                                              // Dùng toán tử ép kiểu hoặc đọc trực tiếp từ JSON thô của mốc dự báo đầu tiên
-                                              "${(((danhSachDuBao.isNotEmpty && danhSachDuBao[0].toJson()?['pop'] != null) 
-                                                  ? (danhSachDuBao[0].toJson()?['pop'] as num).toDouble() 
-                                                  : 0.0) * 100).round()}%", 
+                                              _getPop(ngayMai), 
                                               isDark
                                             ),
-                                            
-                                            // ĐÃ LẤY LƯỢNG MƯA THẬT 1 GIỜ QUA TỪ API VÀ ÉP ĐƠN VỊ
-                                            _buildSquareStat(Icons.water_drop, Colors.blue, "Lượng mưa", _getRain(dataThoiTiet.rainLastHour ?? dataThoiTiet.rainLast3Hours), isDark),
-                                            
-                                            // ĐÃ LẤY GIÓ THẬT TỪ API VÀ ÉP ĐƠN VỊ
-                                            _buildSquareStat(Icons.air, Colors.grey, "Sức gió", _getWindSpeed(dataThoiTiet.windSpeed), isDark),
-                                            
-                                            _buildSquareStat(
-                                              Icons.speed, 
-                                              Colors.orange, 
-                                              "Áp suất", 
-                                              "${dataThoiTiet.pressure?.round() ?? 0} hPa", 
-                                              isDark
-                                            ),
+                                            _buildSquareStat(Icons.water_drop, Colors.blue, "Lượng mưa", _getRain(ngayMai.rainLastHour ?? ngayMai.rainLast3Hours), isDark),
+                                            _buildSquareStat(Icons.air, Colors.grey, "Sức gió", _getWindSpeed(ngayMai.windSpeed), isDark),
+                                            _buildSquareStat(Icons.speed, Colors.orange, "Áp suất", "${ngayMai.pressure?.round() ?? 0} hPa", isDark),
                                           ],
                                   ),
 
                                   const SizedBox(height: 30),
 
-                                  // DANH SÁCH CÁC NGÀY TIẾP THEO
                                   Builder(
                                     builder: (context) {
                                       Map<String, List<Weather>> gomNgay = {};
@@ -749,21 +712,31 @@ class _WeatherScreenState extends State<WeatherScreen> {
                                           
                                           double dailyMin = 999;
                                           double dailyMax = -999;
+                                          double maxPop = 0; // Biến lưu % mưa
                                           Weather thoiTietDaiDien = dsTrongNgay.first; 
 
                                           for (var w in dsTrongNgay) {
-                                            // ĐÃ ÁP DỤNG ĐỘ C/F VÀO DANH SÁCH 5 NGÀY
                                             double min = _getTemp(w.tempMin).toDouble();
                                             double max = _getTemp(w.tempMax).toDouble();
                                             
+                                            // Lấy PoP cho từng mốc giờ để xem mốc nào cao nhất
+                                            double currentPop = 0;
+                                            try {
+                                              if (w.toJson()?['pop'] != null) {
+                                                currentPop = (w.toJson()?['pop'] as num).toDouble();
+                                              }
+                                            } catch (_) {}
+
                                             if (min < dailyMin) dailyMin = min;
                                             if (max > dailyMax) dailyMax = max;
+                                            if (currentPop > maxPop) maxPop = currentPop;
                                             
                                             if (w.date!.hour >= 11 && w.date!.hour <= 15) {
                                               thoiTietDaiDien = w;
                                             }
                                           }
 
+                                          String dailyPopString = "${(maxPop * 100).round()}%";
                                           String dateStr = DateFormat('dd/MM').format(thoiTietDaiDien.date!); 
                                           String thuMay = DateFormat('EEEE', 'vi_VN').format(thoiTietDaiDien.date!); 
                                           thuMay = thuMay[0].toUpperCase() + thuMay.substring(1); 
@@ -786,7 +759,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
                                                 "$thuMay, $dateStr", 
                                                 thoiTietDaiDien.weatherDescription ?? "Không rõ",
                                                 "↑ ${dailyMax.round()}°   ↓ ${dailyMin.round()}°", 
-                                                "${thoiTietDaiDien.humidity?.round() ?? 0}%",
+                                                dailyPopString, // Truyền % khả năng mưa xuống card
                                                 _getWeatherIcon(thoiTietDaiDien.weatherConditionCode),
                                                 _getWeatherIconColor(thoiTietDaiDien.weatherConditionCode), 
                                                 isDark,
@@ -810,7 +783,6 @@ class _WeatherScreenState extends State<WeatherScreen> {
               );
             }
 
-            // 4. TRẠNG THÁI MẶC ĐỊNH
             return const Scaffold(
               backgroundColor: Colors.black,
               body: Center(
@@ -823,7 +795,6 @@ class _WeatherScreenState extends State<WeatherScreen> {
     );
   }
 
-  // --- CÁC HÀM HELPER GIỮ NGUYÊN BÊN DƯỚI NÀY ---
   Widget _buildSquareStat(
     IconData icon,
     Color iconColor,
@@ -876,7 +847,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
   IconData _getWeatherIcon(int? code) {
     if (code == null) return Icons.cloud; 
     if (code >= 200 && code < 300) return Icons.thunderstorm; 
-    if (code >= 300 && code < 400) return Icons.cloudy_snowing; 
+    if (code >= 300 && code < 400) return Icons.grain; // Đã sửa Mưa phùn thành hạt mưa
     if (code >= 500 && code < 600) return Icons.water_drop; 
     if (code >= 600 && code < 700) return Icons.ac_unit; 
     if (code >= 700 && code < 800) return Icons.foggy; 
@@ -889,7 +860,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
     String date,
     String status,
     String temp,
-    String humidity,
+    String rainChance, // Đổi tên biến cho chuẩn logic (vẫn nhận giá trị string % từ trên)
     IconData icon,
     Color iconColor,
     bool isDark,
@@ -925,14 +896,13 @@ return Container(
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: textColor),
                   ),
                   
-                  // 2. SỬA LẠI CHỖ HIỂN THỊ STATUS THÀNH 1 ROW ĐỂ CHỨA THÊM ĐỘ ẨM
                   Row(
                     children: [
                       Text(status, style: TextStyle(color: subTextColor, fontSize: 13)),
                       const SizedBox(width: 10),
-                      const Icon(Icons.water_drop, color: Colors.blueAccent, size: 12),
+                      const Icon(Icons.umbrella_outlined, color: Colors.blueAccent, size: 14), // Đã sửa thành cây dù
                       const SizedBox(width: 2),
-                      Text(humidity, style: const TextStyle(color: Colors.blueAccent, fontSize: 13, fontWeight: FontWeight.bold)),
+                      Text(rainChance, style: const TextStyle(color: Colors.blueAccent, fontSize: 13, fontWeight: FontWeight.bold)),
                     ],
                   ),
                 ],
